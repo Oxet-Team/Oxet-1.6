@@ -10,7 +10,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('oxet.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('oxet.' + k, JSON.stringify(v)); } catch { /* private mode: settings last until reload */ } },
 };
-const S = { ...DEFAULTS, ...store.get('settings', {}) };
+const S = { ...DEFAULTS, ...Object.fromEntries(Object.entries(store.get('settings', {})).filter(([k]) => k in DEFAULTS)) };
 
 // ---------- HUD layout ----------
 // x and y are fractions of the screen; ax and ay say which corner of the element sits there.
@@ -46,8 +46,10 @@ function buildHud() {
   placeHud(); drawHud(true);
 }
 function placeHud() {
+  // Shrink the HUD when there is little room, so parts never overlap in a small window or beside the settings panel.
+  const room = hud.clientWidth ? Math.min(1, hud.clientWidth / (74 * parseFloat(getComputedStyle(document.documentElement).fontSize))) : 1;
   for (const k in layout) {
-    const e = $('.he-' + k), p = layout[k], sc = p.s * (['kills', 'chat'].includes(k) ? 1 : S.hScale / 100) * (App.previewing ? .77 : 1);
+    const e = $('.he-' + k), p = layout[k], sc = p.s * (['kills', 'chat'].includes(k) ? clamp(room * 1.3, .75, 1) : room * S.hScale / 100);
     e.style.left = p.x*100 + '%'; e.style.top = p.y*100 + '%';
     e.style.transformOrigin = `${p.ax*100}% ${p.ay*100}%`;
     e.style.transform = `translate(${-p.ax*100}%, ${-p.ay*100}%) scale(${sc})`;

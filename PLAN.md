@@ -24,6 +24,7 @@ It is client-only, works on ordinary servers, and supports older 1.6 versions as
 - No server plugin requirement and no changes to network messages.
 - No new engine, and no replacement for Counter-Strike's own movement, shooting or hit detection.
 - No Steam emulator and no support for pirated copies.
+- No way to change the player's field of view. It stays at the game's standard 90. Only the weapon model has its own setting.
 - No macOS. Linux is possible later.
 
 ### What would make this a failure
@@ -88,7 +89,7 @@ client.dll  = Oxet
    |- Settings    one list of all options, with defaults and limits
    |- Menu        in-game window with live preview
    |- HUD         health, ammo, money, timer, radar, killfeed
-   |- View        FOV, weapon position, sway, bob, inspect
+   |- View        widescreen fix, weapon position, sway, bob, inspect
    |- Profiles    save, load, import, export
         |  forwards to
         v
@@ -136,7 +137,7 @@ Opened in-game with `Insert`.
 - Crosshair editor: styles, size, gap, thickness, outline, dot, colour, share codes
 - HUD editor: position, scale, colour and opacity for health, armour, ammo, money and timer
 - Weapon view: FOV, position, left or right hand, sway, bob, inspect
-- Correct widescreen FOV
+- Correct widescreen view at the standard field of view, with no slider
 - Killfeed styling
 - Themes and shareable profiles
 

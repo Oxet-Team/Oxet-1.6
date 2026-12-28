@@ -54,7 +54,7 @@ const App = {
 // ---------- settings ----------
 function applySettings() {
   const v = Scene.view;
-  Object.assign(v, { fov: S.fov, horplus: S.wide, gunFov: S.gFov, ox: S.gX, oy: S.gY, oz: S.gZ, left: S.gHand === 'left', sway: S.gSway/100, bob: S.gBob/100, bobStyle: S.gBobStyle });
+  Object.assign(v, { fov: 90, horplus: S.wide, gunFov: S.gFov, ox: S.gX, oy: S.gY, oz: S.gZ, left: S.gHand === 'left', sway: S.gSway/100, bob: S.gBob/100, bobStyle: S.gBobStyle });
   root.dataset.theme = S.theme; root.style.setProperty('--xhair', S.xColour); root.style.setProperty('--ui', S.uiScale/100);
   $('#scene').style.filter = S.bright === 100 ? '' : `brightness(${S.bright/100})`;
   placeHud(); drawHud(true);

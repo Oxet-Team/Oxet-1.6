@@ -58,7 +58,6 @@ const SETTINGS = {
     t('cRadio', 'Chat', 'Show radio messages', true, 'ox_chat_radio'),
   ] },
   video: { name: 'Video', preview: true, rows: [
-    r('fov', 'View', 'Field of view', 90, 75, 100, 1, 'ox_fov', { unit: '°' }),
     t('wide', 'View', 'Correct widescreen view', true, 'fov_horplus', { note: 'Off crops the top and bottom, as the older game does' }),
     s('res', 'Display', 'Resolution', '1080', { 768: '1024 × 768', 960: '1280 × 960', 1080: '1920 × 1080', 1440: '2560 × 1440', 2160: '3840 × 2160' }, null),
     s('win', 'Display', 'Mode', 'border', { full: 'Full screen', border: 'Borderless', window: 'Window' }, null),
