@@ -5,16 +5,16 @@ const wordmark = () => `<div class="wm" aria-label="Oxet 1.6"><svg viewBox="-50 
 const winHead = (title, extra = '') => `<header><h2>${title}</h2>${extra}<button class="x" data-act="back" aria-label="Close">×</button></header>`;
 
 const UI = { q: '', tab: 'all', map: '', maxPing: 0, hasPlayers: false, notFull: false, noLock: false, sort: 'ping', dir: 1, sel: null, shown: SERVERS.length, favs: store.get('favs', [0, 3]), history: store.get('history', [0, 9, 14]),
-  cat: 'crosshair', setq: '', buyCat: null, buyHover: null, radio: null, newMap: 'de_dust2', newMax: 12, newFF: false, newRound: 5, newMoney: 800 };
+  cat: 'crosshair', setq: '', mode: store.get('mode', 'simple'), buyCat: null, buyHover: null, radio: null, newMap: 'de_dust2', newMax: 12, newFF: false, newRound: 5, newMoney: 800 };
 
 const Screens = {
-  menu() {
+  menu(behind) {
     const items = G.in
       ? [['Resume game', 'go', 'match'], ['Choose team', 'go', 'team'], ['Find servers', 'go', 'servers'], ['Settings', 'go', 'settings'], ['Edit HUD', 'go', 'hudedit'], ['Disconnect', 'disconnect'], ['Quit', 'quit']]
       : [['Find servers', 'go', 'servers'], ['New game', 'go', 'newgame'], ['Settings', 'go', 'settings'], ['Edit HUD', 'go', 'hudedit'], ['Quit', 'quit']];
     const last = SERVERS[UI.history[0]] || SERVERS[0];
     return `<div class="menu ${G.in ? 'paused' : ''}">${wordmark()}
-      <nav aria-label="Main menu">${items.map((i, n) => `<button data-act="${i[1]}" data-v="${i[2] || ''}" ${n ? '' : 'autofocus'}>${i[0]}</button>`).join('')}</nav>
+      <nav aria-label="Main menu">${items.map((i, n) => `<button data-act="${i[1]}" data-v="${i[2] || ''}" ${n || behind ? '' : 'autofocus'}>${i[0]}</button>`).join('')}</nav>
       ${G.in ? `<aside class="last"><p>Playing on</p><strong>${esc(G.server.name)}</strong><p>${G.server.map}, ${G.server.players} of ${G.server.max} players</p></aside>`
         : `<aside class="last"><p>Last played</p><strong>${esc(last.name)}</strong><p>${last.map}, ${last.players} of ${last.max} players, ${last.ping} ms</p><button class="btn primary" data-act="join" data-v="${last.id}">Join again</button></aside>`}
     </div>`;
@@ -62,34 +62,38 @@ const Screens = {
   },
 
   settings() {
-    return `<section class="win settings" aria-label="Settings">${winHead('Settings', `<input type="search" id="set-q" placeholder="Search settings" aria-label="Search settings" value="${esc(UI.setq)}">`)}
-      <div class="setbody"><nav aria-label="Settings sections">${Object.entries(SETTINGS).map(([k, v]) => `<button data-act="set-cat" data-v="${k}" ${UI.cat === k && !UI.setq ? 'aria-current="page"' : ''}>${v.name}</button>`).join('')}</nav>
-      <div class="rows" id="set-rows">${Screens.settingRows()}</div></div>
-      <footer id="set-foot"><span class="cvar"></span><button class="btn" data-act="set-reset">Reset ${UI.setq ? 'these results' : 'this section'}</button></footer></section>`;
+    return `<section class="win settings" aria-label="Settings">${winHead('Settings', `<span class="seg" role="group" aria-label="How much to show">${[['simple', 'Simple'], ['advanced', 'Advanced']].map(([k, n]) => `<button data-act="set-mode" data-v="${k}" aria-pressed="${UI.mode === k}">${n}</button>`).join('')}</span><input type="search" id="set-q" placeholder="Search settings" aria-label="Search settings" value="${esc(UI.setq)}">`)}
+      <nav class="settabs" aria-label="Settings sections">${Object.entries(SETTINGS).map(([k, v]) => `<button data-act="set-cat" data-v="${k}" ${UI.cat === k && !UI.setq ? 'aria-current="page"' : ''}>${v.name}</button>`).join('')}</nav>
+      <div class="setbody"><div class="rows" id="set-rows">${Screens.settingRows()}</div><aside id="set-pv" aria-label="Preview"></aside></div>
+      <footer id="set-foot"><span class="cvar"></span><button class="btn" data-act="set-reset">Reset ${UI.setq ? 'these results' : 'this section'}</button><button class="btn primary" data-act="back">Done</button></footer></section>`;
   },
   settingRows() {
     const q = UI.setq.toLowerCase().trim();
-    const rows = q ? Object.values(SETTINGS).flatMap(v => v.rows).filter(x => (x.label + ' ' + x.group + ' ' + (x.cvar || '') + ' ' + SETTINGS[x.cat].name).toLowerCase().includes(q)) : SETTINGS[UI.cat].rows;
-    if (!rows.length) return `<div class="empty"><strong>Nothing called "${esc(UI.setq)}"</strong><p>Try a shorter word, or a console name such as viewmodel_fov.</p></div>`;
+    const all = SETTINGS[UI.cat].rows, rows = q ? Object.values(ROWS).filter(x => (x.label + ' ' + x.group + ' ' + (x.cvar || '') + ' ' + SETTINGS[x.cat].name + (x.type === 'colour' ? ' colour color' : '')).toLowerCase().includes(q)) : all.filter(x => !x.adv || UI.mode === 'advanced'), hidden = q ? 0 : all.length - rows.length;
+    if (q && !rows.length) return `<div class="empty"><strong>Nothing called "${esc(UI.setq)}"</strong><p>Try a shorter word, or a console name such as viewmodel_fov.</p></div>`;
     let html = '', group = null;
     if (!q && UI.cat === 'hud') html += `<div class="callout"><p>Move and resize each part directly on screen.</p><button class="btn primary" data-act="go" data-v="hudedit">Edit HUD layout</button></div>`;
+    if (!q && UI.cat === 'colours') html += `<div class="callout"><p>Each part also has its own colours under its tab.</p><button class="btn" data-act="set-find" data-v="colour">List every colour</button></div>`;
     for (const x of rows) {
-      const g = q ? SETTINGS[x.cat].name : x.group;
+      const g = q ? SETTINGS[x.cat].name + (SETTINGS[x.cat].rows.some(k => k.group !== x.group) && x.group !== SETTINGS[x.cat].name ? ', ' + x.group.toLowerCase() : '') : x.group;
       if (g !== group) { html += `<h3>${g}</h3>`; group = g; }
       html += Screens.row(x);
     }
+    if (!q && UI.cat === 'buy') html += `<div class="btns"><button class="btn" data-act="go" data-v="buy">Try it in a match</button></div>`;
     if (!q && UI.cat === 'crosshair') html += `<h3>Share</h3><div class="row share"><input type="text" id="x-code" aria-label="Crosshair code" value="${xhairCode()}" spellcheck="false"><button class="btn" data-act="x-copy">Copy code</button><button class="btn" data-act="x-apply">Use code</button></div>`;
     if (!q && UI.cat === 'controls') html += `<h3>Keys</h3>${KEYS.map((k, i) => `<div class="row"><span>${k[0]}</span><button class="key" data-act="bind" data-v="${i}" aria-label="Change key for ${k[0]}, now ${k[1]}">${esc(k[1])}</button></div>`).join('')}`;
-    if (!q && UI.cat === 'profiles') html += `<h3>Profiles</h3>${PROFILES.map((p, i) => `<div class="row prof"><span><strong>${p.name}</strong><small>${p.about}</small></span><button class="btn" data-act="prof" data-v="${i}">Use</button></div>`).join('')}
-      <h3>Your setup</h3><p class="hint">Everything you changed, including the HUD layout, in one text you can send to a friend.</p><textarea id="p-code" aria-label="Profile code" rows="4" spellcheck="false">${esc(profileCode())}</textarea><div class="btns"><button class="btn" data-act="p-copy">Copy profile</button><button class="btn" data-act="p-apply">Use profile</button></div>`;
+    if (!q && UI.cat === 'profiles') html += `<h3>Profiles</h3>${PROFILES.map((p, i) => `<div class="row prof"><span><strong>${p.name}</strong><small>${p.about}</small></span><button class="btn" data-act="prof" data-v="${i}">Use</button></div>`).join('')}${UI.mode === 'advanced' ? `
+      <h3>Your setup</h3><p class="hint">Everything you changed, including the HUD layout, in one text you can send to a friend.</p><textarea id="p-code" aria-label="Profile code" rows="4" spellcheck="false">${esc(profileCode())}</textarea><div class="btns"><button class="btn" data-act="p-copy">Copy profile</button><button class="btn" data-act="p-apply">Use profile</button></div>` : '<p class="hint">Switch to Advanced to copy your setup or use one from a friend.</p>'}`;
+    if (hidden) html += `<p class="more">${hidden} more in <button data-act="set-mode" data-v="advanced">Advanced</button></p>`;
     return html;
   },
   row(x) {
     const v = S[x.id], changed = v !== x.def, id = 'f-' + x.id; let ctl;
+    if (x.type === 'pick') return `<div class="picks" role="group" aria-label="${x.label}" data-row="${x.id}">${Object.keys(x.options).map(k => `<button data-act="set-opt" data-id="${x.id}" data-v="${k}" aria-pressed="${v === k}"><svg viewBox="0 0 160 90" aria-hidden="true">${Buy.thumb[k]}</svg><strong>${BUY[k].name}</strong><small>${BUY[k].about}</small></button>`).join('')}</div>`;
     if (x.type === 'range') ctl = `<input type="range" id="${id}" data-set="${x.id}" min="${x.min}" max="${x.max}" step="${x.step}" value="${v}"><span class="num"><input type="number" data-set="${x.id}" min="${x.min}" max="${x.max}" step="${x.step}" value="${v}" aria-label="${x.label}, exact value"><i>${x.unit || ''}</i></span>`;
     if (x.type === 'toggle') ctl = `<input type="checkbox" class="sw" id="${id}" data-set="${x.id}" ${v ? 'checked' : ''}>`;
     if (x.type === 'select') { const o = Object.entries(x.options); ctl = o.length > 4 ? `<select id="${id}" data-set="${x.id}">${o.map(([k, n]) => `<option value="${k}" ${String(v) === k ? 'selected' : ''}>${n}</option>`).join('')}</select>` : `<span class="seg" role="group" aria-label="${x.label}">${o.map(([k, n]) => `<button data-act="set-opt" data-id="${x.id}" data-v="${k}" aria-pressed="${String(v) === k}">${n}</button>`).join('')}</span>`; }
-    if (x.type === 'colour') ctl = `<span class="sws">${['#50e650', '#00ffd5', '#ffb01f', '#ff4d4d', '#ffffff'].map(k => `<button class="swatch" style="background:${k}" data-act="set-opt" data-id="${x.id}" data-v="${k}" aria-label="${k}" aria-pressed="${v === k}"></button>`).join('')}<input type="color" id="${id}" data-set="${x.id}" value="${v}" aria-label="Pick any colour"></span>`;
+    if (x.type === 'colour') ctl = `<span class="sws">${x.follow || x.theme ? `<small class="same ${v ? 'gone' : ''}">${x.theme ? 'From theme' : 'Same as ' + (ROWS[x.follow].cat === x.cat ? ROWS[x.follow].label : x.follow === 'hColour' ? 'HUD' : 'team').toLowerCase().replace('hud', 'HUD')}</small>` : ''}<input type="color" id="${id}" data-set="${x.id}" value="${col(x.id)}"><input type="text" class="hex" data-set="${x.id}" value="${col(x.id)}" maxlength="7" spellcheck="false" aria-label="${x.label}, colour code"></span>`;
     return `<div class="row" data-row="${x.id}"><label for="${id}">${x.label}${x.note ? `<small>${x.note}</small>` : ''}</label><span class="ctl">${ctl}<button class="undo ${changed ? '' : 'gone'}" data-act="set-undo" data-v="${x.id}" aria-label="Reset ${x.label}" title="Reset">↺</button></span></div>`;
   },
 
@@ -110,14 +114,7 @@ const Screens = {
 
   match: () => `<div class="talking" aria-label="Talking now">${icon('mic')}<span class="CT">kefir</span></div>`,
 
-  buy() {
-    const cat = SHOP[UI.buyCat], ok = i => !i[2] || i[2] === G.team, it = cat && UI.buyHover != null ? cat.items[UI.buyHover] : null;
-    return `<section class="win buy" aria-label="Buy menu"><header><h2>Buy</h2><strong class="cash">$${G.money}</strong><button class="x" data-act="back" aria-label="Close">×</button></header>
-      <div class="buybody"><div class="col">${SHOP.map((x, i) => `<button data-act="buy-cat" data-v="${i}" aria-pressed="${UI.buyCat === i}" class="${UI.buyCat === i ? 'on' : ''}"><kbd>${i+1}</kbd><span>${x.name}</span></button>`).join('')}</div>
-      <div class="col items">${cat ? cat.items.map((x, i) => ({ x, i })).filter(o => ok(o.x)).map((o, n) => `<button data-act="buy-item" data-v="${o.i}" ${o.x[1] > G.money ? 'aria-disabled="true"' : ''}><kbd>${(n+1) % 10}</kbd><span>${o.x[0]}</span><b>$${o.x[1]}</b></button>`).join('') : '<p class="hint">Choose a category, or press its number.</p>'}</div>
-      <div class="info">${it ? `${icon(cat.icon, 'gun')}<h3>${it[0]}</h3><dl>${it[3] ? `<dt>Magazine</dt><dd>${it[3]}</dd><dt>Spare rounds</dt><dd>${it[4]}</dd><dt>Calibre</dt><dd>${it[5]}</dd>` : ''}<dt>Price</dt><dd>$${it[1]}</dd><dt>Money left</dt><dd class="${it[1] > G.money ? 'full' : ''}">${it[1] > G.money ? `$${it[1] - G.money} short` : '$' + (G.money - it[1])}</dd></dl>` : cat ? icon(cat.icon, 'gun') : ''}</div></div>
-      <footer><button class="btn" data-act="buy-again">Buy last round's kit</button><button class="btn" data-act="buy-auto">Auto-buy</button></footer></section>`;
-  },
+  buy: () => Buy.html(),
 
   score() {
     const tb = k => { const l = PLAYERS.filter(p => p.team === k).sort((a, b) => b.k - a.k);

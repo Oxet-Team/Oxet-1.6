@@ -183,7 +183,7 @@
 
   // ---------- renderer ----------
   const canvas = document.getElementById('scene');
-  const gl = canvas.getContext('webgl', { antialias: true, alpha: true });
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: true });
   const Scene = window.Scene = {
     ok: !!gl, cam: { x: 0, y: 1.7, z: 6, yaw: 0, pitch: 0 }, aspect: 16/9,
     view: { fov: 90, horplus: true, gun: false, gunFov: 74, ox: 0, oy: 0, oz: 0, left: false, sway: 1, bob: 1, bobStyle: 'modern', walking: false, fallback: false },
@@ -244,7 +244,7 @@
     gl.uniformMatrix4fv(U.P, false, M.persp(vert(v.fov), asp, .1, 120)); gl.uniformMatrix4fv(U.V, false, V);
     gl.uniform3f(U.L, .48, .72, .5); gl.uniform1f(U.F, .022); gl.uniform1f(U.B, Scene.flash*.05); draw(world);
     if (Scene.showcase) {
-      const m = M.chain(V, M.t(c.x + 1.05, 0, c.z - 2.9), M.ry(-.35 + Math.sin(time*.5)*.12));
+      const m = M.chain(V, M.t(c.x + 1.05, 0, c.z - 2.9), M.ry(-.35));
       gl.uniformMatrix4fv(U.V, false, m); gl.uniform1f(U.F, 0); draw(models[Scene.showcase]);
     }
 

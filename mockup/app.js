@@ -2,15 +2,47 @@
 'use strict';
 const screenEl = $('#screen'), stage = $('#stage'), root = document.documentElement;
 
+// Screens where the match itself is on show. Everywhere else the background is a still picture.
+const LIVE = ['match', 'buy', 'radio', 'score', 'roundend', 'spectate'];
+
+// ---------- movable windows ----------
+// Each window remembers where its middle was, as a fraction of the screen, so it lands in the same place at any size.
+const Win = {
+  pos: store.get('windows', {}), drag: null,
+  key: el => [...el.classList].find(c => c !== 'win'),
+  settle() { $$('#stage .win').forEach(el => { const p = Win.pos[Win.key(el)]; if (p && $(':scope > header', el)) Win.put(el, p[0], p[1]); }); },
+  put(el, x, y) {
+    const st = stage.getBoundingClientRect(), b = el.getBoundingClientRect(), grip = 90;
+    const cx = clamp(x*st.width, grip - b.width/2, st.width - grip + b.width/2), cy = clamp(y*st.height, b.height/2, st.height - 40 + b.height/2);
+    el.style.left = cx/st.width*100 + '%'; el.style.top = cy/st.height*100 + '%'; return [cx/st.width, cy/st.height];
+  },
+};
+stage.addEventListener('pointerdown', e => {
+  const h = e.target.closest('.win > header'); if (!h || e.button || e.target.closest('button, input, select')) return;
+  const el = h.parentElement, b = el.getBoundingClientRect();
+  Win.drag = { el, dx: e.clientX - b.left - b.width/2, dy: e.clientY - b.top - b.height/2 }; h.setPointerCapture(e.pointerId);
+});
+stage.addEventListener('pointermove', e => { const d = Win.drag; if (!d) return; const st = stage.getBoundingClientRect(); Win.pos[Win.key(d.el)] = Win.put(d.el, (e.clientX - d.dx - st.left)/st.width, (e.clientY - d.dy - st.top)/st.height); });
+for (const n of ['pointerup', 'pointercancel']) stage.addEventListener(n, () => { if (Win.drag) { Win.drag = null; store.set('windows', Win.pos); } });
+
 const App = {
-  screen: 'menu', previewing: false, from: null,
+  screen: 'menu', from: 'menu', edFrom: 'menu', dirty: true,
+  // Settings opened during a match float over the match; anywhere else they float over the main menu.
+  overMatch() { return this.screen === 'settings' && G.in && LIVE.includes(this.from); },
+  // The text buy menu never takes over: you keep playing while it is open.
+  playing() { return this.screen === 'match' || (this.screen === 'buy' && S.buyStyle === 'text'); },
+  live() { return LIVE.includes(this.screen) || this.overMatch(); },
   go(name, opt = {}) {
     const prev = this.screen;
     if (['match', 'buy', 'score', 'radio', 'roundend', 'spectate', 'team', 'class'].includes(name) && !G.in) startGame();
     if (prev === 'hudedit' && name !== 'hudedit') Editor.close();
-    if (name === 'settings' || name === 'hudedit') { if (prev !== 'settings' && prev !== 'hudedit') this.from = prev; }
-    clearTimeout(this.timer); this.screen = name; stage.dataset.screen = name;
-    if (name === 'buy') { UI.buyCat = opt.cat ?? null; UI.buyHover = null; }
+    const origin = prev === 'loading' ? 'menu' : prev;
+    if (name === 'settings' && !['settings', 'hudedit', 'servers', 'newgame'].includes(prev)) this.from = origin;
+    if (name === 'settings' && ['servers', 'newgame'].includes(prev)) this.from = 'menu';
+    if (name === 'hudedit' && prev !== 'hudedit') this.edFrom = origin;
+    this.dirty = true;
+    clearTimeout(this.timer); this.screen = name; $('#styles').hidden = name !== 'buy'; stage.dataset.screen = name;
+    if (name === 'buy') { UI.buyCat = opt.cat ?? null; }
     this.render();
     if (name === 'hudedit') Editor.open();
     if (name === 'loading') runLoading();
@@ -18,34 +50,33 @@ const App = {
     $$('#jump [data-jump]').forEach(b => b.classList.toggle('on', b.dataset.jump === name));
   },
   render() {
-    screenEl.innerHTML = Screens[this.screen]();
+    const floats = ['servers', 'newgame'].includes(this.screen) || (this.screen === 'settings' && !this.overMatch());
+    screenEl.innerHTML = (floats ? Screens.menu(true) : '') + Screens[this.screen]();
     if (this.screen === 'servers') this.servers();
     if (this.screen === 'settings') this.settingsReady();
     if (this.screen === 'newgame') $$('input[type=range]', screenEl).forEach(paintRange);
-    this.hudState();
-    const f = $('[autofocus]', screenEl) || $('.win button:not(.x), .win input', screenEl); if (f && this.screen !== 'settings') f.focus({ preventScroll: true });
+    this.hudState(); $$('[data-style]').forEach(b => b.classList.toggle('on', b.dataset.style === S.buyStyle));
+    Win.settle();
+    const f = $('[autofocus]', screenEl) || $('.win button:not(.x), .win input', screenEl); if (f && !['settings', 'buy'].includes(this.screen)) f.focus({ preventScroll: true });
   },
   hudState() {
-    const s = this.screen, prev = s === 'settings' && (UI.setq || SETTINGS[UI.cat].preview);
-    this.previewing = !!prev;
-    const showHud = prev || ['match', 'buy', 'radio', 'hudedit', 'roundend', 'score'].includes(s);
-    hud.classList.toggle('show', !!showHud); hud.classList.toggle('dim', s === 'score');
-    xhair.classList.toggle('show', !!prev || ['match', 'radio'].includes(s));
-    Scene.view.gun = !!prev || ['match', 'buy', 'radio', 'hudedit', 'score', 'roundend', 'spectate'].includes(s);
+    const s = this.screen, over = this.overMatch();
+    hud.classList.toggle('show', over || ['match', 'buy', 'radio', 'hudedit', 'roundend', 'score'].includes(s)); hud.classList.toggle('dim', s === 'score');
+    xhair.classList.toggle('show', over || s === 'radio' || this.playing());
+    Scene.view.gun = over || s === 'hudedit' || LIVE.includes(s);
     Scene.showcase = s === 'team' ? 'CT' : s === 'class' ? G.team : null;
-    // While settings are open the HUD moves into the visible part of the screen, so nothing hides behind the panel.
-    const p = $('.settings'); hud.style.left = p && prev ? (p.getBoundingClientRect().right - stage.getBoundingClientRect().left) + 'px' : 0;
     placeHud(); drawHud(true);
   },
   servers() { $('#sv-table').innerHTML = Screens.serverRows(); $('#sv-detail').innerHTML = Screens.serverDetail(); },
-  settingsReady() { $$('.settings input[type=range]').forEach(paintRange); },
-  settingsRows() { $('#set-rows').innerHTML = Screens.settingRows(); $('#set-rows').scrollTop = 0; $$('.settings nav button').forEach(b => { if (b.dataset.v === UI.cat && !UI.setq) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); $('#set-foot .btn').textContent = 'Reset ' + (UI.setq ? 'these results' : 'this section'); $('#set-foot .cvar').textContent = ''; this.settingsReady(); this.hudState(); },
+  settingsReady() { $$('.settings input[type=range]').forEach(paintRange); Preview.draw(); },
+  settingsRows() { $('#set-rows').innerHTML = Screens.settingRows(); $('#set-rows').scrollTop = 0; $$('.settabs button').forEach(b => { if (b.dataset.v === UI.cat && !UI.setq) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); $('#set-foot .btn').textContent = 'Reset ' + (UI.setq ? 'these results' : 'this section'); $('#set-foot .cvar').textContent = ''; this.settingsReady(); },
   back() {
     const s = this.screen;
     if (s === 'match' || s === 'spectate') return this.go('menu');
     if (s === 'menu') return G.in ? this.go('match') : null;
     if (s === 'loading') return acts['cancel-load']();
-    if (s === 'settings' || s === 'hudedit') return this.go(this.from && this.from !== 'loading' ? this.from : 'menu');
+    if (s === 'hudedit') return this.go(this.edFrom);
+    if (s === 'settings') return this.go(this.from);
     if (s === 'servers' || s === 'newgame') return this.go('menu');
     this.go(G.in ? 'match' : 'menu');
   },
@@ -55,31 +86,44 @@ const App = {
 function applySettings() {
   const v = Scene.view;
   Object.assign(v, { fov: 90, horplus: S.wide, gunFov: S.gFov, ox: S.gX, oy: S.gY, oz: S.gZ, left: S.gHand === 'left', sway: S.gSway/100, bob: S.gBob/100, bobStyle: S.gBobStyle });
-  root.dataset.theme = S.theme; root.style.setProperty('--xhair', S.xColour); root.style.setProperty('--ui', S.uiScale/100);
+  root.dataset.theme = S.theme;
+  // Menu colours: the player's own, or nothing so the theme shows through.
+  const own = (k, v) => v ? root.style.setProperty(k, v) : root.style.removeProperty(k), mix = (x, y, p) => x && `color-mix(in srgb, ${x} ${p}%, ${y})`;
+  own('--panel', S.mPanel); own('--hi', mix(S.mPanel, '#fff', 65)); own('--lo', mix(S.mPanel, '#000', 45)); own('--raise', S.mRaise); own('--lift', mix(S.mRaise, '#fff', 88)); own('--deep', S.mDeep);
+  own('--text', S.mText); own('--soft', S.mText && mix(S.mText, col('mPanel'), 72)); own('--brass', S.mHi); own('--onbrass', S.mHi && dark(S.mHi));
+  for (const [k, id] of Object.entries({ t: 't', ct: 'ct', 'c-health': 'hHealth', 'c-armor': 'hArmor', 'c-clock': 'hClock', 'c-money': 'hMoney', 'c-ammo': 'hAmmo', 'c-low': 'hLowC', 'c-zone': 'hZone', 'k-t': 'kT', 'k-ct': 'kCT', 'k-icon': 'kIcon', 'k-head': 'kHead', 'k-mine': 'kMine', 'ch-text': 'cText', 'ch-rad': 'cRad', 'ch-sys': 'cSys', 'ch-t': 'cT', 'ch-ct': 'cCT', 'b-text': 'bText', 'b-hi': 'bHi', 'b-no': 'bNo' })) root.style.setProperty('--' + k, col(id));
+  for (const [k, id, al] of [['h-bg', 'hBg', S.hBackA], ['k-bg', 'kBg', S.kBgA], ['ch-bg', 'cBg', S.cBgA], ['b-bg', 'bBg', S.bAlpha]]) root.style.setProperty('--' + k, fade(col(id), al));
+  root.style.setProperty('--b-on', dark(col('bHi'))); root.style.setProperty('--hud-a', S.hAlpha/100); root.style.setProperty('--k-size', S.kSize/100); root.style.setProperty('--ch-size', S.cSize/100);
+  root.dataset.font = S.hFont; root.style.setProperty('--xhair', S.xColour); root.style.setProperty('--ui', S.uiScale/100);
   $('#scene').style.filter = S.bright === 100 ? '' : `brightness(${S.bright/100})`;
-  placeHud(); drawHud(true);
+  placeHud(); drawHud(true); Preview.draw(); App.dirty = true;
 }
+// Black or white, whichever reads better on this colour.
+const dark = hex => { const n = parseInt(hex.slice(1), 16); return (n >> 16)*.299 + (n >> 8 & 255)*.587 + (n & 255)*.114 > 130 ? '#16190f' : '#ffffff'; };
 function setValue(id, val, from) {
-  const row = Object.values(SETTINGS).flatMap(k => k.rows).find(x => x.id === id);
+  const row = ROWS[id];
+  if (row.type === 'colour' && val) { val = val.trim().toLowerCase(); if (val[0] !== '#') val = '#' + val; if (!/^#[0-9a-f]{6}$/.test(val)) return; }
   if (row.type === 'range') { val = Number(val); if (Number.isNaN(val)) return; val = clamp(val, row.min, row.max); }
   S[id] = val; saveSettings(); applySettings();
+  // A colour can be copied by others, so refresh every colour on show.
+  if (row.type === 'colour' || id === 'theme') $$('[data-row]').forEach(r => { const x = ROWS[r.dataset.row]; if (x.type !== 'colour') return; $$('[data-set]', r).forEach(i => { if (i !== from) i.value = col(x.id); }); $('.same', r)?.classList.toggle('gone', !!S[x.id]); $('.undo', r).classList.toggle('gone', S[x.id] === x.def); });
   const el = $(`[data-row="${id}"]`); if (!el) return;
-  $$('[data-set]', el).forEach(i => { if (i === from && i.type !== 'range') return; if (i.type === 'checkbox') i.checked = val; else i.value = val; if (i.type === 'range') paintRange(i); });
+  if (row.type !== 'colour') $$('[data-set]', el).forEach(i => { if (i === from && i.type !== 'range') return; if (i.type === 'checkbox') i.checked = val; else i.value = val; if (i.type === 'range') paintRange(i); });
   $$('[data-act=set-opt]', el).forEach(b => b.setAttribute('aria-pressed', String(val) === b.dataset.v));
-  $('.undo', el).classList.toggle('gone', val === row.def);
+  $('.undo', el)?.classList.toggle('gone', val === row.def);
   const code = $('#x-code'); if (code && row.cat === 'crosshair') code.value = xhairCode();
-  if (id === 'uiScale') App.hudState();
+  if (id === 'uiScale') Win.settle();
 }
 function saveSettings() { const diff = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) diff[k] = S[k]; store.set('settings', diff); }
 function paintRange(i) { i.style.setProperty('--p', (i.value - i.min)/(i.max - i.min)*100 + '%'); }
 const profileCode = () => { const d = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) d[k] = S[k]; return JSON.stringify({ oxet: 1, settings: d, layout: Object.fromEntries(Object.entries(layout).map(([k, p]) => [k, [+p.x.toFixed(3), +p.y.toFixed(3), p.ax, p.ay, p.s, p.a, +p.on]])) }); };
 function readProfile(txt) {
   const o = JSON.parse(txt); if (o.oxet !== 1) throw 0;
-  const rows = Object.values(SETTINGS).flatMap(k => k.rows), next = { ...DEFAULTS };
+  const rows = Object.values(ROWS), next = { ...DEFAULTS };
   for (const x of rows) { const v = (o.settings || {})[x.id]; if (v === undefined) continue;
     if (x.type === 'range' && typeof v === 'number') next[x.id] = clamp(v, x.min, x.max);
     if (x.type === 'toggle' && typeof v === 'boolean') next[x.id] = v;
-    if (x.type === 'select' && Object.hasOwn(x.options, v)) next[x.id] = v;
+    if ((x.type === 'select' || x.type === 'pick') && Object.hasOwn(x.options, v)) next[x.id] = v;
     if (x.type === 'colour' && /^#[0-9a-f]{6}$/i.test(v)) next[x.id] = v; }
   const lay = copy(LAYOUTS.classic);
   for (const k in lay) { const p = (o.layout || {})[k]; if (Array.isArray(p) && p.length === 7 && p.every(Number.isFinite)) lay[k] = { x: clamp(p[0], 0, 1), y: clamp(p[1], 0, 1), ax: clamp(p[2], 0, 1), ay: clamp(p[3], 0, 1), s: clamp(p[4], .5, 2), a: clamp(p[5], .2, 1), on: !!p[6] }; }
@@ -136,6 +180,8 @@ const acts = {
   'ng-map': v => { UI.newMap = v; const s = $('.maps').scrollTop; App.render(); $('.maps').scrollTop = s; $(`[data-v="${v}"]`).focus({ preventScroll: true }); },
   'ng-start': () => { G.server = { ...SERVERS[0], name: ME + "'s game", map: UI.newMap, players: 1, max: UI.newMax, ping: 5 }; G.in = false; App.go('loading'); },
   'set-cat': v => { UI.cat = v; UI.setq = ''; $('#set-q').value = ''; App.settingsRows(); },
+  'set-mode': v => { UI.mode = v; store.set('mode', v); $$('[data-act=set-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); App.settingsRows(); },
+  'set-find': v => { UI.mode = 'advanced'; UI.setq = v; App.render(); },
   'set-opt': (v, b) => setValue(b.dataset.id, v),
   'set-undo': v => setValue(v, DEFAULTS[v]),
   'set-reset': () => { if (UI.cat === 'controls' && !UI.setq) KEYS.forEach((k, i) => { k[1] = KEYS0[i]; }); $$('#set-rows [data-row]').forEach(r => { S[r.dataset.row] = DEFAULTS[r.dataset.row]; }); saveSettings(); applySettings(); App.settingsRows(); toast('Back to defaults'); },
@@ -148,8 +194,9 @@ const acts = {
   'cancel-load': () => { G.in = false; App.go('servers'); },
   team: v => { if (v === 'spec') return App.go('spectate'); G.team = v === 'auto' ? 'T' : v; PLAYERS[0].team = G.team; App.go('class'); },
   class: () => { newRound(); say('', `${ME} is joining the ${TEAM[G.team]}`, { sys: true }); App.go('match'); },
-  'buy-cat': v => { UI.buyCat = +v; UI.buyHover = null; App.render(); $(`[data-act=buy-cat][data-v="${v}"]`)?.focus(); },
-  'buy-item': v => { const i = SHOP[UI.buyCat].items[v]; if (i[1] > G.money) return toast(`You need $${i[1] - G.money} more`); G.money -= i[1]; toast('Bought ' + i[0]); App.go('match'); },
+  'buy-cat': v => { UI.buyCat = +v; App.render(); },
+  'buy-zero': () => { if (UI.buyCat == null) return App.go('match'); UI.buyCat = null; App.render(); },
+  'buy-item': v => { const x = ITEMS[v]; if (poor(x)) return toast(`You need $${x.price - G.money} more`); G.money -= x.price; toast('Bought ' + (x.short || x.name)); if (S.buyStyle === 'classic' || S.buyStyle === 'text') App.go('match'); else { App.render(); } },
   'buy-again': () => buyKit("Bought last round's kit"), 'buy-auto': () => buyKit('Bought rifle, vest and helmet'),
   'radio-say': v => { say(ME, v + '.', { radio: true }); App.go('match'); },
   'spec-mode': (v, b) => $$('[data-act=spec-mode]').forEach(x => x.setAttribute('aria-pressed', x === b)),
@@ -174,7 +221,7 @@ screenEl.addEventListener('input', e => {
   if (i.dataset.ng) { UI[i.dataset.ng] = +i.value; paintRange(i); i.nextElementSibling.textContent = (i.dataset.ng === 'newMoney' ? '$' : '') + i.value + (i.dataset.ng === 'newRound' ? ' min' : ''); }
   if (i.id === 'newFF') UI.newFF = i.checked;
 });
-const hint = e => { const r = e.target.closest?.('[data-row]'), c = $('#set-foot .cvar'); if (r && c) { const x = Object.values(SETTINGS).flatMap(k => k.rows).find(k => k.id === r.dataset.row); c.textContent = x.cvar ? `Console: ${x.cvar}` : ''; } const b = e.target.closest?.('[data-act=buy-item]'); if (b && UI.buyHover !== +b.dataset.v) { UI.buyHover = +b.dataset.v; const tmp = document.createElement('div'); tmp.innerHTML = Screens.buy(); $('.buy .info').innerHTML = $('.info', tmp).innerHTML; } };
+const hint = e => { const r = e.target.closest?.('[data-row]'), c = $('#set-foot .cvar'); if (r && c) { const x = ROWS[r.dataset.row]; c.textContent = x.cvar && UI.mode === 'advanced' ? `Console: ${x.cvar}` : ''; } const b = e.target.closest?.('[data-act=buy-item]'), info = $('#buy-info'); if (info && b) info.innerHTML = Buy.info(ITEMS[b.dataset.v]); };
 screenEl.addEventListener('mouseover', hint); screenEl.addEventListener('focusin', hint);
 
 // ---------- console ----------
@@ -182,17 +229,17 @@ const Con = {
   open: false, log: ['Oxet 1.6 interface mockup', 'Type help to see what works here.'],
   toggle() { this.open = !this.open; this.draw(); if (this.open) $('#con-in').focus(); else $('#console').innerHTML = ''; $$('#jump [data-jump=console]').forEach(b => b.classList.toggle('on', this.open)); },
   draw() { if (!this.open) return; $('#console').innerHTML = `<section class="win con" aria-label="Console"><header><h2>Console</h2><button class="x" aria-label="Close">×</button></header><div class="log">${this.log.map(l => `<p>${esc(l)}</p>`).join('')}</div><form><input id="con-in" aria-label="Command" autocomplete="off" spellcheck="false" list="con-l"><datalist id="con-l">${Object.values(SETTINGS).flatMap(k => k.rows).filter(x => x.cvar).map(x => `<option value="${x.cvar}">`).join('')}</datalist><button class="btn">Run</button></form></section>`;
-    $('.con .log').scrollTop = 1e6; $('.con .x').onclick = () => this.toggle(); $('.con form').onsubmit = e => { e.preventDefault(); this.run($('#con-in').value.trim()); }; },
+    Win.settle(); $('.con .log').scrollTop = 1e6; $('.con .x').onclick = () => this.toggle(); $('.con form').onsubmit = e => { e.preventDefault(); this.run($('#con-in').value.trim()); }; },
   run(t) {
     if (!t) return; this.log.push('] ' + t); const [cmd, ...rest] = t.split(/\s+/), arg = rest.join(' ').replace(/"/g, ''), all = Object.values(SETTINGS).flatMap(k => k.rows), x = all.find(k => k.cvar === cmd.toLowerCase());
     if (cmd === 'help') this.log.push('Any setting name works, for example: ox_xhair_size 12', 'Also: list, disconnect, clear');
     else if (cmd === 'list') all.filter(k => k.cvar).forEach(k => this.log.push(`${k.cvar} = ${S[k.id]}`));
     else if (cmd === 'clear') this.log = [];
     else if (cmd === 'disconnect') { G.in = false; App.go('menu'); this.log.push('Disconnected'); }
-    else if (x && !arg) this.log.push(`${x.cvar} is ${S[x.id]} (default ${x.def})`);
+    else if (x && !arg) this.log.push(`${x.cvar} is ${x.type === 'colour' ? col(x.id) : S[x.id]} (default ${x.def || 'copies another colour'})`);
     else if (x) {
-      const bad = x.type === 'range' ? isNaN(arg) : x.type === 'toggle' ? !['0', '1'].includes(arg) : x.type === 'select' ? !Object.hasOwn(x.options, arg) : !/^#[0-9a-f]{6}$/i.test(arg);
-      if (bad) this.log.push(`${x.cvar} takes ${x.type === 'range' ? `a number from ${x.min} to ${x.max}` : x.type === 'toggle' ? '0 or 1' : x.type === 'select' ? Object.keys(x.options).join(', ') : 'a colour such as #50e650'}`);
+      const bad = x.type === 'range' ? isNaN(arg) : x.type === 'toggle' ? !['0', '1'].includes(arg) : x.type === 'select' || x.type === 'pick' ? !Object.hasOwn(x.options, arg) : !/^#[0-9a-f]{6}$/i.test(arg);
+      if (bad) this.log.push(`${x.cvar} takes ${x.type === 'range' ? `a number from ${x.min} to ${x.max}` : x.type === 'toggle' ? '0 or 1' : x.type === 'select' || x.type === 'pick' ? Object.keys(x.options).join(', ') : 'a colour such as #50e650'}`);
       else { setValue(x.id, x.type === 'toggle' ? arg === '1' : arg); this.log.push(`${x.cvar} is now ${S[x.id]}`); }
     } else this.log.push(`Unknown command: ${cmd}`);
     this.draw(); $('#con-in').focus();
@@ -202,6 +249,7 @@ const Con = {
 // ---------- keyboard and mouse ----------
 let binding = null; const held = new Set(); let mx = 0, my = 0, firing = false, tapped = false; const KEYS0 = KEYS.map(k => k[1]);
 const typing = () => { const a = document.activeElement; return a && (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || (a.tagName === 'INPUT' && !['checkbox', 'range', 'color'].includes(a.type))); };
+const press = el => el?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 const keyName = e => e.key === ' ' ? 'Space' : e.key === 'Control' ? 'Ctrl' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
 function setKey(name) { const other = KEYS.findIndex((k, i) => k[1] === name && i !== binding.i); if (other >= 0) KEYS[other][1] = 'Not set'; KEYS[binding.i][1] = name; const n = KEYS[binding.i][0], i = binding.i; binding = null; const st = $('#set-rows').scrollTop; App.settingsRows(); $('#set-rows').scrollTop = st; $(`[data-act=bind][data-v="${i}"]`)?.focus({ preventScroll: true }); toast(other >= 0 ? `${n} is now ${name}. ${KEYS[other][0]} has no key` : `${n} is now ${name}`); }
 addEventListener('keydown', e => {
@@ -216,23 +264,23 @@ addEventListener('keydown', e => {
   if (s === 'menu' && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const l = $$('.menu nav button'), i = l.indexOf(document.activeElement); e.preventDefault(); return l[(i + (e.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
   if (s === 'servers' && ['ArrowDown', 'ArrowUp'].includes(e.key)) { const l = $$('[data-server]'); if (!l.length) return; e.preventDefault(); const i = l.findIndex(r => +r.dataset.server === UI.sel), n = l[clamp(i + (e.key === 'ArrowDown' ? 1 : -1), 0, l.length - 1)]; pickServer(+n.dataset.server); return n.focus(); }
   if (s === 'hudedit' && e.key.startsWith('Arrow') && document.activeElement.type !== 'range') { e.preventDefault(); const el = $('.he-' + Editor.sel).getBoundingClientRect(), h = hud.getBoundingClientRect(), d = e.shiftKey ? 10 : 2; Editor.anchor(Editor.sel, el.left - h.left + (e.key === 'ArrowRight') * d - (e.key === 'ArrowLeft') * d, el.top - h.top + (e.key === 'ArrowDown') * d - (e.key === 'ArrowUp') * d, el.width, el.height, h.width, h.height, false); return Editor.save(); }
+  if (e.key === 'Enter' && e.target.getAttribute?.('role') === 'button') return press(e.target);
   if (/^[0-9]$/.test(k)) {
-    if (s === 'buy') { const b = UI.buyCat == null ? $$('.buy .col:first-child button')[k - 1] : $$('.buy .items button')[k === '0' ? 9 : k - 1]; return b?.click(); }
-    return $(`#screen [data-key="${k}"]`)?.click();
+    return press($(`#screen [data-key="${k}"]`));
   }
   if (!['match', 'buy', 'score', 'radio'].includes(s)) return;
   if (e.key === 'Tab') { e.preventDefault(); if (s === 'match') App.go('score'); return; }
   if (k === 'b') return App.go(s === 'buy' ? 'match' : 'buy');
   if (k === 'm') return App.go('team');
   if ('zxc'.includes(k)) { UI.radio = k.toUpperCase(); return App.go('radio'); }
-  if (s === 'match') { if (k === 'y' || k === 'u') { e.preventDefault(); return openChat(k === 'u'); } if (k === 'r') return reload(); held.add(k); }
+  if (App.playing()) { if (k === 'y' || k === 'u') { e.preventDefault(); return openChat(k === 'u'); } if (k === 'r') return reload(); held.add(k); }
 });
 addEventListener('keyup', e => { held.delete(e.key.toLowerCase()); if (e.key === 'Tab' && App.screen === 'score') App.go('match'); });
 addEventListener('blur', () => { held.clear(); firing = false; });
 stage.addEventListener('pointermove', e => { const b = stage.getBoundingClientRect(); mx = (e.clientX - b.left)/b.width*2 - 1; my = (e.clientY - b.top)/b.height*2 - 1; });
 stage.addEventListener('pointerdown', e => {
   if (binding) { if (!e.target.closest('.wait')) { e.preventDefault(); setKey('Mouse ' + [1, 3, 2][e.button]); } return; }
-  if (App.screen === 'match' && e.button === 0 && !e.target.closest('button, input')) firing = tapped = true;
+  if (App.playing() && e.button === 0 && !e.target.closest('button, input')) firing = tapped = true;
 });
 addEventListener('pointerup', () => firing = false);
 function reload() { if (!G.reloading && G.clip < 30 && G.reserve) G.reloading = 2; }
@@ -244,18 +292,19 @@ const EVENTS = [['kefir', 'left.click', 'rifle', 0], ['PAPERCUT', 'Old Marek', '
 let last = 0, shot = 0, next = 3, ev = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.05, (ms - last)/1000 || .016), time = ms/1000, s = App.screen, cam = Scene.cam; last = ms;
-  const playing = s === 'match', calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let tx, ty;
-  if (['match', 'buy', 'radio', 'score', 'roundend'].includes(s)) { tx = playing ? -mx*.42 : cam.tx || 0; ty = playing ? -my*.2 : cam.ty || 0; cam.tx = tx; cam.ty = ty; }
-  else if (s === 'spectate') { tx = calm ? .2 : Math.sin(time*.4)*.25; ty = 0; }
-  else if (App.previewing) { const turn = S.gWalk && UI.cat === 'weapon'; tx = turn ? Math.sin(time*1.5)*.35 : 0; ty = 0; }
-  else { tx = calm || s === 'hudedit' ? .05 : Math.sin(time*.12)*.14; ty = .035; }
-  cam.yaw += (tx - cam.yaw)*Math.min(1, dt*10); cam.pitch += (ty - cam.pitch)*Math.min(1, dt*10);
+  const dt = clamp((ms - last)/1000, 0, .05), time = ms/1000, s = App.screen, cam = Scene.cam; last = ms;
+  const playing = App.playing(), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const live = App.live();
+  if (live) {
+    let tx = cam.tx || 0, ty = cam.ty || 0;
+    if (playing) { tx = cam.tx = -mx*.42; ty = cam.ty = -my*.2; }
+    if (s === 'spectate') { tx = calm ? .2 : Math.sin(time*.4)*.25; ty = 0; }
+    cam.yaw += (tx - cam.yaw)*Math.min(1, dt*10); cam.pitch += (ty - cam.pitch)*Math.min(1, dt*10);
+  } else if (!G.in && App.dirty) Object.assign(cam, { x: 0, z: 6, yaw: .05, pitch: .035 });
 
   const f = playing ? (held.has('w') - held.has('s')) : 0, r = playing ? (held.has('d') - held.has('a')) : 0, moving = !!(f || r);
   if (moving) { const sp = 4.2*dt; cam.x = clamp(cam.x + (-Math.sin(cam.yaw)*f + Math.cos(cam.yaw)*r)*sp, -3.4, 4.8); cam.z = clamp(cam.z + (-Math.cos(cam.yaw)*f - Math.sin(cam.yaw)*r)*sp, -4.5, 11); }
-  Scene.view.walking = moving || (App.previewing && UI.cat === 'weapon' && S.gWalk);
+  Scene.view.walking = moving;
   if ((firing || tapped) && playing && !G.reloading && time - shot > .1) { tapped = false; if (G.clip) { shot = time; G.clip--; Scene.kick = Math.min(1.4, Scene.kick + .55); Scene.flash = 1; G.spread = Math.min(16, G.spread + 3.2); } else reload(); }
   if (G.reloading) { G.reloading -= dt; if (G.reloading <= 0) { const n = Math.min(30 - G.clip, G.reserve); G.clip += n; G.reserve -= n; G.reloading = 0; } }
   G.spread += ((moving ? 6 : 0) - G.spread)*Math.min(1, dt*7);
@@ -265,16 +314,16 @@ function frame(ms) {
     if (next <= 0) { next = 4 + (ev % 3)*1.5; const e = EVENTS[ev++ % EVENTS.length]; kill(e[0], e[1], e[2], e[3]); if (ev % 4 === 0) { G.hp = Math.max(18, G.hp - 23); G.ap = Math.max(0, G.ap - 11); $('#flash').classList.remove('go'); void $('#flash').offsetWidth; $('#flash').classList.add('go'); } }
     if (G.time <= 0) App.go('roundend');
   }
-  Scene.frame(dt, time);
+  if (live || App.dirty) { App.dirty = false; Scene.frame(dt, time); }
   if (hud.classList.contains('show')) { if (!App.dt || ms - App.dt > 100) { App.dt = ms; drawHud(); } drawRadar(); }
   if (xhair.classList.contains('show')) drawCrosshair();
 }
 
 // ---------- mockup bar ----------
 const JUMP = [['menu', 'Main menu'], ['servers', 'Find servers'], ['newgame', 'New game'], ['settings', 'Settings'], ['loading', 'Loading'], ['team', 'Team'], ['class', 'Character'], ['match', 'Match'], ['buy', 'Buy'], ['radio', 'Radio'], ['score', 'Scoreboard'], ['roundend', 'Round end'], ['spectate', 'Spectating'], ['hudedit', 'Edit HUD'], ['console', 'Console']];
-$('#jump').innerHTML = `<span>Mockup screens</span><div>${JUMP.map(j => `<button data-jump="${j[0]}">${j[1]}</button>`).join('')}</div><button id="ratio" aria-pressed="false">4:3</button>`;
-$('#jump').addEventListener('click', e => { const j = e.target.dataset.jump; if (j) { if ($('#dialog .dlg')) closeDialog(); if (j === 'console') Con.toggle(); else { if (j === 'loading') { G.in = false; } App.go(j); } } if (e.target.id === 'ratio') { const on = stage.classList.toggle('r43'); e.target.setAttribute('aria-pressed', on); fit(); } });
-function fit() { const b = stage.getBoundingClientRect(); root.style.fontSize = clamp(Math.min(b.width/100, b.height/54), 10.5, 26) + 'px'; App.hudState(); }
+$('#jump').innerHTML = `<span>Mockup screens</span><div>${JUMP.map(j => `<button data-jump="${j[0]}">${j[1]}</button>`).join('')}</div><span id="styles" hidden>Style ${Object.entries(BUY).map(([k, b]) => `<button data-style="${k}">${b.name}</button>`).join('')}</span><button id="ratio" aria-pressed="false">4:3</button>`;
+$('#jump').addEventListener('click', e => { const j = e.target.dataset.jump; if (j) { if ($('#dialog .dlg')) closeDialog(); if (j === 'console') Con.toggle(); else { if (j === 'loading') { G.in = false; } App.go(j); } } if (e.target.dataset.style) { UI.buyCat = null; setValue('buyStyle', e.target.dataset.style); App.render(); } if (e.target.id === 'ratio') { const on = stage.classList.toggle('r43'); e.target.setAttribute('aria-pressed', on); fit(); } });
+function fit() { const b = stage.getBoundingClientRect(); root.style.fontSize = clamp(Math.min(b.width/100, b.height/54), 10.5, 26) + 'px'; App.dirty = true; App.hudState(); Win.settle(); }
 addEventListener('resize', fit);
 
 seedGame(); G.watch = PLAYERS[1]; buildHud(); applySettings(); App.go(location.hash.slice(1) in Screens ? location.hash.slice(1) : 'menu'); fit();

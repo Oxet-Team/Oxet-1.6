@@ -122,7 +122,14 @@ The clickable mockup in [mockup/index.html](mockup/index.html) is the reference.
 Rules it follows:
 
 - **The 2003 olive menu, grown up.** Bevelled panels, brass highlights, amber HUD numbers, menu list at the lower left. Things stay where players' hands remember them.
-- **The game is the preview.** Settings open beside the running game and change it live. The HUD moves into the visible part of the screen, so nothing hides behind the panel.
+- **Settings are a window.** Players drag it anywhere, and it remembers its place. Small flat previews show the result; settings never draws a 3D view of its own.
+- **Simple and Advanced.** Simple shows the settings most players want. Advanced shows all of them. Search always looks through both, and the choice is remembered.
+- **Any colour can be changed:** crosshair, each HUD number, radar, killfeed, chat, buy menu, teams and the menus themselves. A colour can copy another, such as killfeed names copying the team colour, until the player picks their own.
+- **Four buy menus** with the same weapons and prices, and all of them work with number keys. The player picks one in settings:
+  1. CS 1.6: the original window, with mouse or keys
+  2. CS 1.6 text: a list on the left with number keys only. The mouse keeps aiming and the player can still move and shoot
+  3. CS:GO: a wheel
+  4. CS2: everything at once, in columns
 - **Only what the old OpenGL can draw:** flat fills, straight edges and text. No blur.
 - **No extra information.** The radar shows teammates and the bomb carrier only, like the original.
 - Every setting has a reset, an exact value and a console name. Search finds it by either name.
@@ -134,17 +141,19 @@ Opened in-game with `Insert`.
 
 **Version 1**
 
-- Crosshair editor: styles, size, gap, thickness, outline, dot, colour, share codes
-- HUD editor: position, scale, colour and opacity for health, armour, ammo, money and timer
-- Weapon view: FOV, position, left or right hand, sway, bob, inspect
+- Settings window with Simple and Advanced modes
+- Crosshair editor: styles, size, gap, thickness, outline, dot, colours, share codes
+- HUD editor: position, scale, opacity and separate colours for health, armour, ammo, money and timer
+- Weapon view: weapon field of view, position, left or right hand, sway, bob, inspect
 - Correct widescreen view at the standard field of view, with no slider
-- Killfeed styling
+- Killfeed and chat styling, with every colour adjustable
 - Themes and shareable profiles
 
 **Version 2**
 
 - Modern radar, showing only what the normal radar already shows
-- Scoreboard and buy menu restyle
+- Four buy menu styles
+- Scoreboard restyle
 - Damage and round summary, using only information the server already sends
 - Hit and kill sound choices
 - Skin and hand model manager. Some servers check model files, so it needs an easy off switch
