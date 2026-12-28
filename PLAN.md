@@ -1,0 +1,221 @@
+# Oxet 1.6: plan
+
+Status: **approved 2026-12-29**. The interface mockup comes before any mod code.
+Project name: **Oxet 1.6**.
+
+## 1. What we are making
+
+A client-side mod for Counter-Strike 1.6 that modernises how the game looks and feels and lets each player customise as much as possible. Players with Oxet and players with the normal game play together on the same servers, and servers need nothing installed.
+
+The starting point is the csldr idea (a `client.dll` that wraps the original), with more features, a real settings interface and better polish.
+
+It is client-only, works on ordinary servers, and supports older 1.6 versions as well as the current one.
+
+### Goals
+
+1. Every setting can be changed in an in-game menu with a live preview. No console needed.
+2. Joins any server that a normal client can join.
+3. Works on both the pre-anniversary (`steam_legacy`) and current Steam builds.
+4. Looks and setups can be saved and shared as a single profile file.
+5. Safe to remove: uninstalling returns the exact original files.
+
+### Non-goals
+
+- No server plugin requirement and no changes to network messages.
+- No new engine, and no replacement for Counter-Strike's own movement, shooting or hit detection.
+- No Steam emulator and no support for pirated copies.
+- No macOS. Linux is possible later.
+
+### What would make this a failure
+
+- **Any competitive advantage**: seeing through walls or smoke, aim or recoil help, automatic bunny-hopping, enemy positions the normal game would not show. These are out permanently.
+- Players getting banned because we were careless about installation.
+- A mod that breaks every time the game updates.
+
+## 2. What already exists
+
+| | csldr | NextClient |
+|---|---|---|
+| How it works | Replaces `client.dll`, renames the original to `client_orig.dll` and passes calls through | Own launcher plus several modules that patch the running engine |
+| Game versions | Author says every official version | Only build 8684 (`steam_legacy`) |
+| Settings | Console commands and text files | Menus with previews, added in 2.5.4 |
+| Strong at | Weapon position, sway, bob, crosshair, widescreen FOV | Radar, killfeed, themes, Discord, new renderer |
+| Weak at | No menu, no HUD work | Tied to one build, large and complex |
+| Licence | None found | None found |
+
+**NextClient already has menus, a radar, a killfeed and themes.** "More features" alone will not set Oxet apart. The open space is csldr's wide version support combined with a better interface, a full HUD editor and shareable profiles.
+
+**Neither project has a licence file.** Public code without a licence is still copyrighted. We can study how they work, but we write our own code unless the authors give permission.
+
+## 3. The main risk: VAC
+
+- Steam's VAC page says modifications designed to give an advantage trigger a ban, and that this includes changes to a game's core executables and DLLs. VAC bans are permanent.
+- csldr says to play on VAC-secured servers at your own risk.
+- NextClient warns that putting its files in Steam's own game folder will lead to a VAC ban, and tells users to make a separate copy of the game.
+
+Oxet changes a DLL, so **nobody can promise it is ban-proof**, even with purely cosmetic features. What we do about it:
+
+1. Install only into a separate copy of the game, never into Steam's folder. The installer refuses otherwise.
+2. Develop and test with `-insecure` on a local server.
+3. Do not patch the engine in memory in version 1.
+4. Publish the source, and show the risk clearly before installation.
+5. Test on secured servers only with a spare account, and only if you decide to.
+
+## 4. Approaches
+
+**A. Our own wrapper `client.dll` (recommended).** The game loads our DLL, which loads the original and passes everything through, changing only what we want.
+- For: the original game code still runs, so server compatibility comes almost for free. It uses the documented interface, so it can cover several game versions.
+- Against: the main menu is outside its reach, and some deep changes are not possible.
+
+**B. Build on NextClient.** Start from its code and add to it.
+- For: the most features on day one.
+- Against: no licence, locked to one game build, and it relies on patching the engine. It conflicts with supporting several versions.
+
+**C. Rewrite `client.dll` completely.** Replace Counter-Strike's client code with our own.
+- For: total control.
+- Against: we would have to reproduce weapon prediction exactly. Small mistakes feel like lag or missed shots. By far the most work and the highest compatibility risk.
+
+**Picked: A**, written from scratch in C++. The main menu and server browser are outside its reach, so they become a separate optional module (see milestone 7).
+
+## 5. How it works
+
+```
+Counter-Strike (hl.exe + engine, untouched)
+        |  loads
+        v
+client.dll  = Oxet
+   |- Proxy       passes every call to the original
+   |- Settings    one list of all options, with defaults and limits
+   |- Menu        in-game window with live preview
+   |- HUD         health, ammo, money, timer, radar, killfeed
+   |- View        FOV, weapon position, sway, bob, inspect
+   |- Profiles    save, load, import, export
+        |  forwards to
+        v
+client_orig.dll  = Valve's original, unmodified
+```
+
+Rules that keep it compatible:
+
+- Movement, shooting and user commands are always passed through unchanged.
+- Server messages are read for display and always handed on to the original.
+- If a feature cannot start on some game version, it switches itself off and the game carries on.
+- Every setting is also a console variable, so old configs and binds work.
+
+### Technical choices
+
+| Part | Choice | Why |
+|---|---|---|
+| Language | C++20, 32-bit | The game is 32-bit, so the DLL must be too |
+| Compiler | Visual Studio 2026 with its bundled CMake | Both already on this PC |
+| Game headers | Valve's Half-Life SDK | Official. Its licence requires free distribution and including the licence |
+| Menu library | Dear ImGui, OpenGL 2 backend, custom Oxet theme | MIT licence, suits the game's old OpenGL |
+| Settings files | JSON profiles | Easy to share and edit |
+
+The menu needs OpenGL mode. In software mode, Oxet offers console settings only.
+
+## 6. The interface
+
+Opened in-game with a key (default `Insert`), over the running game:
+
+```
++--------------------------------------------------------------+
+|  OXET              [ search settings...        ]   Profile v |
++-------------+----------------------------+-------------------+
+|  Crosshair  |  Style      ( Cross v )    |                   |
+|  HUD        |  Size       ----o-----  5  |   live preview    |
+|  Weapon     |  Gap        --o-------  2  |                   |
+|  View       |  Thickness  -o--------  1  |        |          |
+|  Radar      |  Outline    [x]            |      -- --        |
+|  Killfeed   |  Colour     [#00FF88]      |        |          |
+|  Themes     |                            |                   |
+|  Profiles   |  [ Reset ]  [ Copy code ]  |                   |
++-------------+----------------------------+-------------------+
+```
+
+- Changes apply immediately. Every setting has a reset.
+- Search finds any setting by name.
+- HUD edit mode: drag, resize and recolour each element on screen.
+- Scales properly on 1080p, 1440p and 4K.
+
+## 7. Features
+
+**Version 1**
+
+- Crosshair editor: styles, size, gap, thickness, outline, dot, colour, share codes
+- HUD editor: position, scale, colour and opacity for health, armour, ammo, money and timer
+- Weapon view: FOV, position, left or right hand, sway, bob, inspect
+- Correct widescreen FOV
+- Killfeed styling
+- Themes and shareable profiles
+
+**Version 2**
+
+- Modern radar, showing only what the normal radar already shows
+- Scoreboard and buy menu restyle
+- Damage and round summary, using only information the server already sends
+- Hit and kill sound choices
+- Skin and hand model manager. Some servers check model files, so it needs an easy off switch
+
+**Menu module** (separate and optional, because it reaches further into the game and so carries more risk)
+
+- Main menu, new game screen and server browser
+- Loading screen with download progress
+
+**Later, if wanted**
+
+- Newer rendering effects
+- Linux
+- Discord status
+
+## 8. Milestones
+
+Each one ends with something you can run and judge.
+
+| # | Milestone | Done when |
+|---|---|---|
+| 0a | Interface mockup | Every screen can be clicked through in a browser and you are happy with it |
+| 0 | Safe test setup | A separate game copy runs our test build with `-insecure`, and Steam's folder is unchanged |
+| 1 | Invisible wrapper | The game plays exactly as normal through our DLL, on both Steam builds |
+| 2 | Settings and menu | The menu opens in-game, a setting changes live and survives a restart |
+| 3 | Crosshair and view | Crosshair editor, weapon view and widescreen FOV work |
+| 4 | HUD editor | Every version 1 HUD element can be moved, resized and recoloured |
+| 5 | Killfeed, themes, profiles | A profile exported on one PC looks the same on another |
+| 6 | Installer and first release | Install and uninstall both work, and uninstall restores the original files |
+| 7 | Menu module | The new main menu and server browser work, and switching them off brings back the original ones |
+
+Milestone 1 is the first mod code on purpose: it proves the compatibility promise before time goes into features.
+
+### Testing
+
+- Automatic tests for settings, profiles and file handling.
+- A check that our DLL exposes every function the original does.
+- A manual checklist per game build: join, buy, shoot, die, spectate, change map, record a demo, disconnect.
+- Mixed play: one normal client and one Oxet client on the same unmodified local server.
+
+## 9. This PC
+
+- Visual Studio 2026 with C++ tools and CMake is installed. Git and the GitHub CLI are installed.
+- Counter-Strike is in `D:\SteamLibrary\steamapps\common\Half-Life`, on the `steam_legacy` branch.
+- **There is already a `client_orig.dll` in `cstrike\cl_dlls`**, a different file from the current `client.dll`. It looks like a leftover from another mod or game version. We will leave it alone and never use it as the "original".
+- Testing the current Steam build needs a second game copy from the default branch.
+
+## 10. GitHub
+
+Private repository for now. It holds this plan, the mockup, our source, the build instructions and Valve's SDK licence. It never contains Valve's own DLLs or game files.
+
+## 11. Decisions made
+
+- Approach A, the wrapper.
+- Name: Oxet 1.6. GitHub: private for now.
+- A mockup of the whole interface comes first: main menu, server browser, settings, in-match HUD and everything between.
+
+Still open: the final feature list, which the mockup should help settle.
+
+## Sources
+
+- csldr: https://github.com/mikkokko/csldr
+- NextClient: https://github.com/CS-NextClient/NextClient
+- Half-Life SDK: https://github.com/ValveSoftware/halflife
+- Dear ImGui: https://github.com/ocornut/imgui
+- Steam VAC page: https://help.steampowered.com/en/faqs/view/571A-97DA-70E9-FF74

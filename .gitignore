@@ -1,0 +1,15 @@
+# Valve's files never belong here
+*.dll
+*.exe
+*.so
+*.dylib
+*.wad
+*.bsp
+*.mdl
+
+# Build output
+build/
+out/
+.vs/
+*.obj
+*.pdb
