@@ -10,7 +10,7 @@ const UI = { q: '', tab: 'all', map: '', maxPing: 0, hasPlayers: false, notFull:
 const Screens = {
   menu(behind) {
     const items = G.in
-      ? [['Resume game', 'go', 'match'], ['Choose team', 'go', 'team'], ['Find servers', 'go', 'servers'], ['Settings', 'go', 'settings'], ['Edit HUD', 'go', 'hudedit'], ['Disconnect', 'disconnect'], ['Quit', 'quit']]
+      ? [['Resume game', 'go', 'match'], ['Choose team', 'go', 'team'], ['Find servers', 'go', 'servers'], ['Settings', 'go', 'settings'], ['Disconnect', 'disconnect'], ['Quit', 'quit']]
       : [['Find servers', 'go', 'servers'], ['New game', 'go', 'newgame'], ['Settings', 'go', 'settings'], ['Quit', 'quit']];
     const last = SERVERS[UI.history[0]] || SERVERS[0];
     return `<div class="menu ${G.in ? 'paused' : ''}">${wordmark()}
