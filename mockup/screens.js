@@ -11,7 +11,7 @@ const Screens = {
   menu(behind) {
     const items = G.in
       ? [['Resume game', 'go', 'match'], ['Choose team', 'go', 'team'], ['Find servers', 'go', 'servers'], ['Settings', 'go', 'settings'], ['Edit HUD', 'go', 'hudedit'], ['Disconnect', 'disconnect'], ['Quit', 'quit']]
-      : [['Find servers', 'go', 'servers'], ['New game', 'go', 'newgame'], ['Settings', 'go', 'settings'], ['Edit HUD', 'go', 'hudedit'], ['Quit', 'quit']];
+      : [['Find servers', 'go', 'servers'], ['New game', 'go', 'newgame'], ['Settings', 'go', 'settings'], ['Quit', 'quit']];
     const last = SERVERS[UI.history[0]] || SERVERS[0];
     return `<div class="menu ${G.in ? 'paused' : ''}">${wordmark()}
       <nav aria-label="Main menu">${items.map((i, n) => `<button data-act="${i[1]}" data-v="${i[2] || ''}" ${n || behind ? '' : 'autofocus'}>${i[0]}</button>`).join('')}</nav>
