@@ -13,3 +13,6 @@ out/
 .vs/
 *.obj
 *.pdb
+
+# Local tool settings
+.claude/

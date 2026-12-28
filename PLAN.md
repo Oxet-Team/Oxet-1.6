@@ -116,27 +116,18 @@ The menu needs OpenGL mode. In software mode, Oxet offers console settings only.
 
 ## 6. The interface
 
-Opened in-game with a key (default `Insert`), over the running game:
+The clickable mockup in [mockup/index.html](mockup/index.html) is the reference. It covers the main and pause menus, server browser, new game, loading, team and character choice, the in-match HUD, buy menu, radio, scoreboard, round end, spectating, settings, HUD editor and console.
 
-```
-+--------------------------------------------------------------+
-|  OXET              [ search settings...        ]   Profile v |
-+-------------+----------------------------+-------------------+
-|  Crosshair  |  Style      ( Cross v )    |                   |
-|  HUD        |  Size       ----o-----  5  |   live preview    |
-|  Weapon     |  Gap        --o-------  2  |                   |
-|  View       |  Thickness  -o--------  1  |        |          |
-|  Radar      |  Outline    [x]            |      -- --        |
-|  Killfeed   |  Colour     [#00FF88]      |        |          |
-|  Themes     |                            |                   |
-|  Profiles   |  [ Reset ]  [ Copy code ]  |                   |
-+-------------+----------------------------+-------------------+
-```
+Rules it follows:
 
-- Changes apply immediately. Every setting has a reset.
-- Search finds any setting by name.
-- HUD edit mode: drag, resize and recolour each element on screen.
-- Scales properly on 1080p, 1440p and 4K.
+- **The 2003 olive menu, grown up.** Bevelled panels, brass highlights, amber HUD numbers, menu list at the lower left. Things stay where players' hands remember them.
+- **The game is the preview.** Settings open beside the running game and change it live. The HUD moves into the visible part of the screen, so nothing hides behind the panel.
+- **Only what the old OpenGL can draw:** flat fills, straight edges and text. No blur.
+- **No extra information.** The radar shows teammates and the bomb carrier only, like the original.
+- Every setting has a reset, an exact value and a console name. Search finds it by either name.
+- Joining a VAC-secured server shows the risk first.
+
+Opened in-game with `Insert`.
 
 ## 7. Features
 
