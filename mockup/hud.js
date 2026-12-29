@@ -10,7 +10,26 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('oxet.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('oxet.' + k, JSON.stringify(v)); } catch { /* private mode: settings last until reload */ } },
 };
-const S = { ...DEFAULTS, ...Object.fromEntries(Object.entries(store.get('settings', {})).filter(([k]) => k in DEFAULTS)) };
+const S = {};
+const Look = {
+  now: 'modern',
+  key: k => Look.now === 'original' ? k + '.original' : k,
+  // Point the defaults at this look, then load what the player changed in it.
+  load(name) {
+    Look.now = name; store.set('look', name);
+    for (const id in ROWS) DEFAULTS[id] = ROWS[id].def = LOOKS[name].set[id] ?? ROWS[id].base;
+    DEFAULTS.look = ROWS.look.def = name;
+    Object.assign(S, DEFAULTS, Object.fromEntries(Object.entries(store.get(Look.key('settings'), {})).filter(([k]) => k in DEFAULTS && k !== 'look')));
+    layout = store.get(Look.key('layout'), null) || copy(LAYOUTS.classic);
+  },
+  // Volume, mouse and screen settings are the same in both looks.
+  use(name) {
+    if (!LOOKS[name] || name === Look.now) return;
+    const keep = Object.fromEntries(SHARED.flatMap(c => SETTINGS[c].rows).map(x => [x.id, S[x.id]]));
+    Look.load(name); Object.assign(S, keep); saveSettings();
+  },
+};
+const isOld = () => Look.now === 'original';
 
 // The colour a setting really uses: the player's own choice, the colour it copies, or the menu theme's.
 const col = id => S[id] || (ROWS[id].follow ? col(ROWS[id].follow) : getComputedStyle(document.documentElement).getPropertyValue(ROWS[id].theme).trim());
@@ -26,7 +45,7 @@ const LAYOUTS = {
   minimal: { health: L(.012,.982,0,1), armor: { ...L(.125,.982,0,1), on: false }, clock: L(.5,.018,.5,0), money: L(.988,.022,1,0), ammo: L(.988,.982,1,1), radar: { ...L(.012,.022,0,0), on: false }, status: L(.012,.5,0,.5), kills: L(.988,.09,1,0), chat: L(.012,.9,0,1), score: { ...L(.5,.018,.5,0), on: false } },
 };
 const copy = o => JSON.parse(JSON.stringify(o));
-let layout = store.get('layout', null) || copy(LAYOUTS.classic);
+let layout; Look.load(store.get('look', 'modern') === 'original' ? 'original' : 'modern');
 
 // ---------- pretend game ----------
 const G = {
@@ -120,9 +139,11 @@ function radarInto(cv, cam) {
   g.beginPath(); S.rShape === 'round' ? g.arc(R, R, 154, 0, 7) : g.rect(4, 4, 312, 312); g.clip();
   g.fillStyle = fade(S.rBg, S.rAlpha); g.fillRect(0, 0, 320, 320);
   g.translate(R, R); if (S.rRotate) g.rotate(cam.yaw); g.scale(k, k); g.translate(-cam.x, -cam.z);
-  g.fillStyle = fade(S.rFloor, 34); g.fillRect(-12, -14, 24, 28.5); g.fillRect(-3, -27, 6, 13); g.fillRect(-10, -33, 20, 6);
-  g.fillStyle = fade(S.rWall, 85); for (const w of Scene.map.walls) g.fillRect(w[0]-w[2]/2, w[1]-w[3]/2, w[2], w[3]);
-  g.fillStyle = 'rgba(150,112,62,.95)'; for (const b of Scene.map.boxes) g.fillRect(b[0]-b[2]/2, b[1]-b[3]/2, b[2], b[3]);
+  if (S.rMap) {
+    g.fillStyle = fade(S.rFloor, 34); g.fillRect(-12, -14, 24, 28.5); g.fillRect(-3, -27, 6, 13); g.fillRect(-10, -33, 20, 6);
+    g.fillStyle = fade(S.rWall, 85); for (const w of Scene.map.walls) g.fillRect(w[0]-w[2]/2, w[1]-w[3]/2, w[2], w[3]);
+    g.fillStyle = 'rgba(150,112,62,.95)'; for (const b of Scene.map.boxes) g.fillRect(b[0]-b[2]/2, b[1]-b[3]/2, b[2], b[3]);
+  }
   g.restore(); g.save(); g.translate(R, R);
   const turn = S.rRotate ? cam.yaw : 0, lim = 142, q = S.rIcon/100, mate = col('rMate');
   g.font = '22px Tahoma, sans-serif'; g.textAlign = 'center';
@@ -132,9 +153,16 @@ function radarInto(cv, cam) {
     g.fillStyle = '#000'; g.beginPath(); g.arc(dx, dy, 9*q, 0, 7); g.fill(); g.fillStyle = mate; g.beginPath(); g.arc(dx, dy, 7*q, 0, 7); g.fill();
     if (S.rNames) { g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.8)'; g.strokeText(n, dx, dy - 14); g.fillStyle = '#fff'; g.fillText(n, dx, dy - 14); }
   }
+  if (!S.rMap) {
+    // The old dish: rings, cross lines and a dot for me.
+    g.strokeStyle = fade(col('rEdge'), 55); g.lineWidth = 2; for (const c of [50, 102]) { g.beginPath(); g.arc(0, 0, c, 0, 7); g.stroke(); }
+    g.beginPath(); g.moveTo(-154, 0); g.lineTo(154, 0); g.moveTo(0, -154); g.lineTo(0, 154); g.stroke();
+    g.fillStyle = S.rMe; g.fillRect(-5*q, -5*q, 10*q, 10*q);
+  } else {
   g.rotate(S.rRotate ? 0 : -cam.yaw);
   g.fillStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(-95, -118); g.lineTo(95, -118); g.fill();
   g.scale(q, q); g.fillStyle = S.rMe; g.strokeStyle = '#000'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.stroke(); g.fill();
+  }
   g.restore();
   g.lineWidth = 4; g.strokeStyle = col('rEdge'); g.globalAlpha = .75; g.beginPath(); S.rShape === 'round' ? g.arc(R, R, 156, 0, 7) : g.rect(3, 3, 314, 314); g.stroke(); g.globalAlpha = 1;
 }
@@ -171,7 +199,7 @@ const Editor = {
   sel: null, drag: null,
   open() { hud.classList.add('editing'); this.pick('health'); },
   close() { hud.classList.remove('editing'); $('#editor').innerHTML = ''; $$('.he.sel').forEach(e => e.classList.remove('sel')); this.sel = null; },
-  save() { store.set('layout', layout); },
+  save() { store.set(Look.key('layout'), layout); },
   pick(k) {
     this.sel = k; $$('.he').forEach(e => e.classList.toggle('sel', e.dataset.el === k));
     const p = layout[k];

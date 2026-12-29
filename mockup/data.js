@@ -13,6 +13,13 @@ const A = x => ({ ...x, adv: true });
 const f = (id, group, label, follow, cvar) => A(c(id, group, label, '', cvar, { follow }));
 
 const SETTINGS = {
+  colours: { name: 'Look', rows: [
+    { id: 'look', group: 'Look', label: 'Look', type: 'pick', def: 'modern', options: { modern: 1, original: 1 }, cvar: 'ox_look' },
+    c('t', 'Teams', 'Terrorists', '#ff7a66', 'ox_team_t_color'), c('ct', 'Teams', 'Counter-Terrorists', '#9accff', 'ox_team_ct_color'),
+    s('theme', 'Menus', 'Theme', 'olive', { olive: 'Olive', dust: 'Dust', night: 'Night', steam: 'Steam 2003' }, 'ox_theme'),
+    A(c('mPanel', 'Menus', 'Windows', '', 'ox_ui_window_color', { theme: '--panel' })), A(c('mRaise', 'Menus', 'Buttons', '', 'ox_ui_button_color', { theme: '--raise' })), A(c('mDeep', 'Menus', 'Lists', '', 'ox_ui_list_color', { theme: '--deep' })),
+    A(c('mText', 'Menus', 'Text', '', 'ox_ui_text_color', { theme: '--text' })), A(c('mHi', 'Menus', 'Highlight', '', 'ox_ui_highlight_color', { theme: '--brass' })),
+  ] },
   crosshair: { name: 'Crosshair', preview: true, rows: [
     s('xStyle', 'Shape', 'Style', 'cross', { cross: 'Cross', t: 'T-shape', circle: 'Circle', dot: 'Dot only' }, 'ox_xhair_style'),
     r('xSize', 'Shape', 'Length', 7, 1, 30, 1, 'ox_xhair_size'),
@@ -57,6 +64,7 @@ const SETTINGS = {
     A(r('rAlpha', 'Radar', 'Background opacity', 60, 0, 100, 5, 'ox_radar_alpha', { unit: '%' })),
     A(r('rIcon', 'Radar', 'Player dot size', 100, 60, 200, 10, 'ox_radar_icon_scale', { unit: '%' })),
     A(t('rRotate', 'Radar', 'Turn with the view', true, 'ox_radar_rotate')),
+    A(t('rMap', 'Radar', 'Draw the map', true, 'ox_radar_map', { note: 'The original radar is a plain dish with dots' })),
     t('rNames', 'Radar', 'Teammate names', false, 'ox_radar_names', { note: 'Shows teammates and the bomb carrier only, like the original radar' }),
     f('rMate', 'Colours', 'Teammates', 'ct', 'ox_radar_mate_color'), A(c('rMe', 'Colours', 'Me', '#ffffff', 'ox_radar_self_color')),
     A(c('rWall', 'Colours', 'Walls', '#f0e1be', 'ox_radar_wall_color')), A(c('rFloor', 'Colours', 'Floor', '#d6be8c', 'ox_radar_floor_color')), A(c('rBg', 'Colours', 'Background', '#1c2118', 'ox_radar_background_color')), f('rEdge', 'Colours', 'Border', 'hColour', 'ox_radar_border_color'),
@@ -82,12 +90,6 @@ const SETTINGS = {
     f('bText', 'Colours', 'Text', 'hColour', 'ox_buy_color'), f('bHi', 'Colours', 'Highlight', 'hColour', 'ox_buy_highlight_color'), A(c('bNo', 'Colours', "Can't afford", '#ff7a66', 'ox_buy_poor_color')), A(c('bBg', 'Colours', 'Background', '#1d2118', 'ox_buy_background_color')),
     A(r('bAlpha', 'Look', 'Background opacity', 85, 20, 100, 5, 'ox_buy_alpha', { unit: '%' })),
   ] },
-  colours: { name: 'Colours', rows: [
-    c('t', 'Teams', 'Terrorists', '#ff7a66', 'ox_team_t_color'), c('ct', 'Teams', 'Counter-Terrorists', '#9accff', 'ox_team_ct_color'),
-    s('theme', 'Menus', 'Theme', 'olive', { olive: 'Olive', dust: 'Dust', night: 'Night' }, 'ox_theme'),
-    A(c('mPanel', 'Menus', 'Windows', '', 'ox_ui_window_color', { theme: '--panel' })), A(c('mRaise', 'Menus', 'Buttons', '', 'ox_ui_button_color', { theme: '--raise' })), A(c('mDeep', 'Menus', 'Lists', '', 'ox_ui_list_color', { theme: '--deep' })),
-    A(c('mText', 'Menus', 'Text', '', 'ox_ui_text_color', { theme: '--text' })), A(c('mHi', 'Menus', 'Highlight', '', 'ox_ui_highlight_color', { theme: '--brass' })),
-  ] },
   video: { name: 'Video', rows: [
     s('res', 'Display', 'Resolution', '1080', { 768: '1024 × 768', 960: '1280 × 960', 1080: '1920 × 1080', 1440: '2560 × 1440', 2160: '3840 × 2160' }, null),
     s('win', 'Display', 'Mode', 'border', { full: 'Full screen', border: 'Borderless', window: 'Window' }, null),
@@ -112,12 +114,27 @@ const SETTINGS = {
   profiles: { name: 'Profiles', rows: [] },
 };
 
+// The two looks. Each keeps its own settings and HUD layout, so switching never loses anything.
+// Original starts from what the 2003 game does. In the real mod it mostly means "leave the game's own drawing alone".
+const LOOKS = {
+  modern: { name: 'Modern', about: 'The Oxet design. Everything can be changed', set: {} },
+  original: { name: 'Original', about: 'CS 1.6 the way it used to be', set: {
+    theme: 'steam', t: '#ff4040', ct: '#99ccff',
+    xSize: 9, xGap: 5, xThick: 1, xColour: '#32fa32', xOutline: 0, xDynamic: true,
+    hColour: '#ffb41e', hBack: false, hBars: false, hAlive: false, hFont: 'wide', hAlpha: 95, hLowC: '#ff2a12', hZone: '#32c832',
+    gFov: 90, gBobStyle: 'classic',
+    rMap: false, rBg: '#1f4a24', rAlpha: 45, rEdge: '#58a05c', rMate: '#7dff7d', rMe: '#c8ffc8',
+    kStyle: 'classic', kMax: 4, kOwn: false, kBgA: 0, kIcon: '#ff5000', kHead: '#ff5000',
+    cText: '#ffb41e', cBgA: 0, buyStyle: 'classic', bBg: '#000000', bAlpha: 70, bNo: '#a08a5a',
+  } },
+};
+const SHARED = ['video', 'audio', 'controls'];
+
 const DEFAULTS = {};
 const ROWS = {};
-for (const k in SETTINGS) for (const row of SETTINGS[k].rows) { row.cat = k; DEFAULTS[row.id] = row.def; ROWS[row.id] = row; }
+for (const k in SETTINGS) for (const row of SETTINGS[k].rows) { row.cat = k; row.base = row.def; DEFAULTS[row.id] = row.def; ROWS[row.id] = row; }
 
 const PROFILES = [
-  { name: 'Classic 1.6', about: 'The original look, with widescreen fixed', set: { hBars: false, hBack: false, hAlive: false, kStyle: 'classic', kIcon: '#ffb01f', kBgA: 0, cBgA: 0, buyStyle: 'classic', rShape: 'round', gBobStyle: 'classic', gFov: 90, xDynamic: true, xOutline: 0, hColour: '#ffb01f', xColour: '#50e650' }, layout: 'classic' },
   { name: 'Oxet default', about: 'Bars, score at the top, modern weapon movement', set: {}, layout: 'classic' },
   { name: 'Focus', about: 'Small HUD near the centre, still weapon', set: { xStyle: 'cross', xSize: 4, xGap: 2, xDynamic: false, xColour: '#00ffd5', hScale: 85, gBob: 0, gSway: 0, hColour: '#e8f0ff', hBars: false }, layout: 'centred' },
 ];

@@ -64,7 +64,7 @@ const App = {
     hud.classList.toggle('show', over || ['match', 'buy', 'radio', 'hudedit', 'roundend', 'score'].includes(s)); hud.classList.toggle('dim', s === 'score');
     xhair.classList.toggle('show', over || s === 'radio' || this.playing());
     Scene.view.gun = over || s === 'hudedit' || LIVE.includes(s);
-    Scene.showcase = s === 'team' ? 'CT' : s === 'class' ? G.team : null;
+    Scene.showcase = isOld() ? null : s === 'team' ? 'CT' : s === 'class' ? G.team : null;
     placeHud(); drawHud(true);
   },
   servers() { $('#sv-table').innerHTML = Screens.serverRows(); $('#sv-detail').innerHTML = Screens.serverDetail(); },
@@ -86,7 +86,7 @@ const App = {
 function applySettings() {
   const v = Scene.view;
   Object.assign(v, { fov: 90, horplus: S.wide, gunFov: S.gFov, ox: S.gX, oy: S.gY, oz: S.gZ, left: S.gHand === 'left', sway: S.gSway/100, bob: S.gBob/100, bobStyle: S.gBobStyle });
-  root.dataset.theme = S.theme;
+  root.dataset.theme = S.theme; root.dataset.look = Look.now; $$('[data-look-to]').forEach(b => b.classList.toggle('on', b.dataset.lookTo === Look.now));
   // Menu colours: the player's own, or nothing so the theme shows through.
   const own = (k, v) => v ? root.style.setProperty(k, v) : root.style.removeProperty(k), mix = (x, y, p) => x && `color-mix(in srgb, ${x} ${p}%, ${y})`;
   own('--panel', S.mPanel); own('--hi', mix(S.mPanel, '#fff', 65)); own('--lo', mix(S.mPanel, '#000', 45)); own('--raise', S.mRaise); own('--lift', mix(S.mRaise, '#fff', 88)); own('--deep', S.mDeep);
@@ -102,6 +102,7 @@ function applySettings() {
 const dark = hex => { const n = parseInt(hex.slice(1), 16); return (n >> 16)*.299 + (n >> 8 & 255)*.587 + (n & 255)*.114 > 130 ? '#16190f' : '#ffffff'; };
 function setValue(id, val, from) {
   const row = ROWS[id];
+  if (id === 'look') return setLook(val);
   if (row.type === 'colour' && val) { val = val.trim().toLowerCase(); if (val[0] !== '#') val = '#' + val; if (!/^#[0-9a-f]{6}$/.test(val)) return; }
   if (row.type === 'range') { val = Number(val); if (Number.isNaN(val)) return; val = clamp(val, row.min, row.max); }
   S[id] = val; saveSettings(); applySettings();
@@ -114,15 +115,18 @@ function setValue(id, val, from) {
   const code = $('#x-code'); if (code && row.cat === 'crosshair') code.value = xhairCode();
   if (id === 'uiScale') Win.settle();
 }
-function saveSettings() { const diff = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) diff[k] = S[k]; store.set('settings', diff); }
+function setLook(name) { if (!LOOKS[name] || name === Look.now) return; Look.use(name); UI.buyCat = null; applySettings(); if (App.screen === 'hudedit') Editor.pick(Editor.sel); else App.render(); $(`[data-id=look][data-v=${name}]`)?.focus(); }
+function saveSettings() { const diff = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) diff[k] = S[k]; store.set(Look.key('settings'), diff); }
 function paintRange(i) { i.style.setProperty('--p', (i.value - i.min)/(i.max - i.min)*100 + '%'); }
-const profileCode = () => { const d = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) d[k] = S[k]; return JSON.stringify({ oxet: 1, settings: d, layout: Object.fromEntries(Object.entries(layout).map(([k, p]) => [k, [+p.x.toFixed(3), +p.y.toFixed(3), p.ax, p.ay, p.s, p.a, +p.on]])) }); };
+const profileCode = () => { const d = {}; for (const k in S) if (S[k] !== DEFAULTS[k]) d[k] = S[k]; return JSON.stringify({ oxet: 1, look: Look.now, settings: d, layout: Object.fromEntries(Object.entries(layout).map(([k, p]) => [k, [+p.x.toFixed(3), +p.y.toFixed(3), p.ax, p.ay, p.s, p.a, +p.on]])) }); };
 function readProfile(txt) {
   const o = JSON.parse(txt); if (o.oxet !== 1) throw 0;
+  Look.use(o.look === 'original' ? 'original' : 'modern');
   const rows = Object.values(ROWS), next = { ...DEFAULTS };
   for (const x of rows) { const v = (o.settings || {})[x.id]; if (v === undefined) continue;
     if (x.type === 'range' && typeof v === 'number') next[x.id] = clamp(v, x.min, x.max);
     if (x.type === 'toggle' && typeof v === 'boolean') next[x.id] = v;
+    if (x.id === 'look') continue;
     if ((x.type === 'select' || x.type === 'pick') && Object.hasOwn(x.options, v)) next[x.id] = v;
     if (x.type === 'colour' && /^#[0-9a-f]{6}$/i.test(v)) next[x.id] = v; }
   const lay = copy(LAYOUTS.classic);
@@ -175,6 +179,7 @@ const acts = {
   'sv-tab': v => { UI.tab = v; UI.sel = null; App.render(); $(`[data-act=sv-tab][data-v=${v}]`).focus(); },
   'sv-sort': v => { if (UI.sort === v) UI.dir *= -1; else { UI.sort = v; UI.dir = v === 'players' ? -1 : 1; } App.servers(); $(`[data-act=sv-sort][data-v=${v}]`).focus(); },
   'sv-refresh': () => { UI.shown = 0; (function more() { UI.shown = Math.min(SERVERS.length, UI.shown + 3); if (App.screen !== 'servers') { UI.shown = SERVERS.length; return; } App.servers(); if (UI.shown < SERVERS.length) setTimeout(more, 90); else toast(SERVERS.length + ' servers found'); })(); },
+  'sv-join': () => UI.sel == null ? toast('Select a server first') : join(UI.sel),
   'sv-clear': () => { Object.assign(UI, { q: '', maxPing: 0, hasPlayers: false, notFull: false, noLock: false }); App.render(); },
   'sv-fav': v => { v = +v; UI.favs = UI.favs.includes(v) ? UI.favs.filter(x => x !== v) : [...UI.favs, v]; store.set('favs', UI.favs); App.servers(); $('[data-act=sv-fav]')?.focus(); },
   'ng-map': v => { UI.newMap = v; const s = $('.maps').scrollTop; App.render(); $('.maps').scrollTop = s; $(`[data-v="${v}"]`).focus({ preventScroll: true }); },
@@ -188,8 +193,8 @@ const acts = {
   'x-copy': () => copyText(xhairCode(), $('#x-code')),
   'x-apply': () => { const c = readXhairCode($('#x-code').value); if (!c) return toast("That isn't an Oxet crosshair code"); Object.assign(S, c); saveSettings(); applySettings(); App.settingsRows(); toast('Crosshair changed'); },
   'p-copy': () => copyText($('#p-code').value, $('#p-code')),
-  'p-apply': () => { try { readProfile($('#p-code').value); } catch { return toast("That isn't an Oxet profile"); } saveSettings(); store.set('layout', layout); applySettings(); App.settingsRows(); toast('Profile in use'); },
-  prof: v => { const p = PROFILES[v], theme = S.theme; Object.assign(S, DEFAULTS, p.set, { theme }); layout = copy(LAYOUTS[p.layout]); saveSettings(); store.set('layout', layout); applySettings(); App.settingsRows(); toast(p.name + ' in use'); },
+  'p-apply': () => { try { readProfile($('#p-code').value); } catch { return toast("That isn't an Oxet profile"); } saveSettings(); store.set(Look.key('layout'), layout); applySettings(); App.render(); toast('Profile in use'); },
+  prof: v => { const p = PROFILES[v]; Look.use('modern'); const theme = S.theme; Object.assign(S, DEFAULTS, p.set, { theme }); layout = copy(LAYOUTS[p.layout]); saveSettings(); store.set(Look.key('layout'), layout); applySettings(); App.render(); toast(p.name + ' in use'); },
   bind: (v, b) => { b.textContent = 'Press a key'; b.classList.add('wait'); binding = { i: +v, b }; },
   'cancel-load': () => { G.in = false; App.go('servers'); },
   team: v => { if (v === 'spec') return App.go('spectate'); G.team = v === 'auto' ? 'T' : v; PLAYERS[0].team = G.team; App.go('class'); },
@@ -321,8 +326,8 @@ function frame(ms) {
 
 // ---------- mockup bar ----------
 const JUMP = [['menu', 'Main menu'], ['servers', 'Find servers'], ['newgame', 'New game'], ['settings', 'Settings'], ['loading', 'Loading'], ['team', 'Team'], ['class', 'Character'], ['match', 'Match'], ['buy', 'Buy'], ['radio', 'Radio'], ['score', 'Scoreboard'], ['roundend', 'Round end'], ['spectate', 'Spectating'], ['hudedit', 'Edit HUD'], ['console', 'Console']];
-$('#jump').innerHTML = `<span>Mockup screens</span><div>${JUMP.map(j => `<button data-jump="${j[0]}">${j[1]}</button>`).join('')}</div><span id="styles" hidden>Style ${Object.entries(BUY).map(([k, b]) => `<button data-style="${k}">${b.name}</button>`).join('')}</span><button id="ratio" aria-pressed="false">4:3</button>`;
-$('#jump').addEventListener('click', e => { const j = e.target.dataset.jump; if (j) { if ($('#dialog .dlg')) closeDialog(); if (j === 'console') Con.toggle(); else { if (j === 'loading') { G.in = false; } App.go(j); } } if (e.target.dataset.style) { UI.buyCat = null; setValue('buyStyle', e.target.dataset.style); App.render(); } if (e.target.id === 'ratio') { const on = stage.classList.toggle('r43'); e.target.setAttribute('aria-pressed', on); fit(); } });
+$('#jump').innerHTML = `<span>Mockup screens</span><div>${JUMP.map(j => `<button data-jump="${j[0]}">${j[1]}</button>`).join('')}</div><span id="styles" hidden>Style ${Object.entries(BUY).map(([k, b]) => `<button data-style="${k}">${b.name}</button>`).join('')}</span><span id="looks">Look ${Object.entries(LOOKS).map(([k, l]) => `<button data-look-to="${k}">${l.name}</button>`).join('')}</span><button id="ratio" aria-pressed="false">4:3</button>`;
+$('#jump').addEventListener('click', e => { const j = e.target.dataset.jump; if (j) { if ($('#dialog .dlg')) closeDialog(); if (j === 'console') Con.toggle(); else { if (j === 'loading') { G.in = false; } App.go(j); } } if (e.target.dataset.lookTo) setLook(e.target.dataset.lookTo); if (e.target.dataset.style) { UI.buyCat = null; setValue('buyStyle', e.target.dataset.style); App.render(); } if (e.target.id === 'ratio') { const on = stage.classList.toggle('r43'); e.target.setAttribute('aria-pressed', on); fit(); } });
 function fit() { const b = stage.getBoundingClientRect(); root.style.fontSize = clamp(Math.min(b.width/100, b.height/54), 10.5, 26) + 'px'; App.dirty = true; App.hudState(); Win.settle(); }
 addEventListener('resize', fit);
 

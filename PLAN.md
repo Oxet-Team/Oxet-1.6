@@ -121,7 +121,8 @@ The clickable mockup in [mockup/index.html](mockup/index.html) is the reference.
 
 Rules it follows:
 
-- **The 2003 olive menu, grown up.** Bevelled panels, brass highlights, amber HUD numbers, menu list at the lower left. Things stay where players' hands remember them.
+- **Two looks, one switch.** *Modern* is the Oxet design. *Original* is CS 1.6 the way it used to be: plain menu list, square Steam windows, bare amber HUD, round green radar, plain killfeed and the classic buy menu. Each look keeps its own settings, so switching loses nothing; mouse, volume and screen settings are shared. In the real mod, Original leaves the game's own drawing alone wherever it can.
+- **Modern: the 2003 olive menu, grown up.** Bevelled panels, brass highlights, amber HUD numbers, menu list at the lower left. Things stay where players' hands remember them.
 - **Settings are a window.** Players drag it anywhere, and it remembers its place. Small flat previews show the result; settings never draws a 3D view of its own.
 - **Simple and Advanced.** Simple shows the settings most players want. Advanced shows all of them. Search always looks through both, and the choice is remembered.
 - **Any colour can be changed:** crosshair, each HUD number, radar, killfeed, chat, buy menu, teams and the menus themselves. A colour can copy another, such as killfeed names copying the team colour, until the player picks their own.
@@ -141,6 +142,7 @@ Opened in-game with `Insert`.
 
 **Version 1**
 
+- Modern and Original looks, with a switch in settings
 - Settings window with Simple and Advanced modes
 - Crosshair editor: styles, size, gap, thickness, outline, dot, colours, share codes
 - HUD editor: position, scale, opacity and separate colours for health, armour, ammo, money and timer
