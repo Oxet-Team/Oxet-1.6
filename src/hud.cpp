@@ -161,10 +161,7 @@ bool Take(int x, int y, const rect_s *r) {
 }
 
 void SetSprite(HSPRITE sprite, int r, int g, int b) {
-    if (g_mode != kOff) {
-        const auto file = std::find_if(g_files.begin(), g_files.end(), [&](const auto &f) { return f.first == sprite; });
-        g_held = {sprite, file == g_files.end() ? std::string() : file->second, r, g, b};
-    }
+    if (g_mode != kOff) g_held = {sprite, FileOf(sprite), r, g, b};
     g_next.pfnSPR_Set(sprite, r, g, b);
 }
 Part PartOf(Group group) {
@@ -268,13 +265,7 @@ void DrawGame() {
     Move move[kParts];
     MoveGame(g_look, box, width, height, Spectating(), move);
 
-    GLint mode;
-    float view[16];
-    gl.glGetIntegerv(GL_MATRIX_MODE, &mode);
-    gl.glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    gl.glMatrixMode(GL_MODELVIEW);
-    struct Smoothed { HSPRITE sprite; GLint texture, smaller, bigger; };
-    std::vector<Smoothed> smoothed;
+    gl2d::Resized drawing(g_engine);
     for (const Piece &p : g_pieces) {
         const Move &m = move[p.part];
         const Area &b = box[p.part];
@@ -286,37 +277,11 @@ void DrawGame() {
             x += m.x > width / 2 ? -beside : beside;
             y += (b.y - p.y) * m.scale;
         }
-        float to[16];
-        for (int i = 0; i < 4; i++) { to[i] = view[i] * m.scale; to[4 + i] = view[4 + i] * m.scale; to[8 + i] = view[8 + i]; to[12 + i] = view[i] * x + view[4 + i] * y + view[12 + i]; }
-        gl.glLoadMatrixf(to);
-        if (p.kind == Piece::kPicture) {
-            if (m.scale != 1 && std::none_of(smoothed.begin(), smoothed.end(), [&](const Smoothed &s) { return s.sprite == p.sprite; })) {
-                // Drawing it once in black changes nothing on the screen, but tells which texture it is.
-                g_engine->pfnSPR_Set(p.sprite, 0, 0, 0);
-                g_engine->pfnSPR_DrawAdditive(p.frame, p.x, p.y, &p.from);
-                Smoothed s{p.sprite, 0, GL_NEAREST, GL_NEAREST};
-                gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.texture);
-                gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &s.smaller); gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &s.bigger);
-                gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                smoothed.push_back(s);
-            }
-            // A smooth picture also shows a bit of what is next to it in its file, so its outermost pixels stay out.
-            const int edge = m.scale != 1 && p.w > 4 && p.h > 4 ? 1 : 0;
-            const rect_s from{p.from.left + edge, p.from.right - edge, p.from.top + edge, p.from.bottom - edge};
-            g_engine->pfnSPR_Set(p.sprite, cr, cg, cb);
-            g_engine->pfnSPR_DrawAdditive(p.frame, p.x + edge, p.y + edge, &from);
-        } else if (p.kind == Piece::kLine) g_engine->pfnFillRGBA(p.x, p.y, p.w, p.h, cr, cg, cb, p.a);
-        else for (const int down : {7, 16}) g_engine->pfnFillRGBA(p.x + 2, p.y + down, 3, 3, cr, cg, cb, 255);
+        drawing.At(x + p.x * m.scale, y + p.y * m.scale, m.scale);
+        if (p.kind == Piece::kPicture) drawing.Picture(p.sprite, p.frame, p.from, cr, cg, cb);
+        else if (p.kind == Piece::kLine) g_engine->pfnFillRGBA(0, 0, p.w, p.h, cr, cg, cb, p.a);
+        else for (const int down : {7, 16}) g_engine->pfnFillRGBA(2, down, 3, 3, cr, cg, cb, 255);
     }
-    GLint bound;
-    gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-    for (const Smoothed &s : smoothed) {
-        gl.glBindTexture(GL_TEXTURE_2D, s.texture);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s.smaller); gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s.bigger);
-    }
-    gl.glBindTexture(GL_TEXTURE_2D, bound);
-    gl.glLoadMatrixf(view);
-    gl.glMatrixMode(mode);
     if (g_held.sprite) g_engine->pfnSPR_Set(g_held.sprite, g_held.r, g_held.g, g_held.b);
 }
 
@@ -380,6 +345,12 @@ void hud::WrapEngine(cl_enginefunc_t *list) {
     list->pfnSPR_DrawAdditive = DrawAdditive;
     list->pfnFillRGBA = FillRGBA;
     list->pfnDrawString = DrawText;
+}
+
+const std::string &hud::FileOf(HSPRITE sprite) {
+    static const std::string none;
+    const auto file = std::find_if(g_files.begin(), g_files.end(), [&](const auto &f) { return f.first == sprite; });
+    return file == g_files.end() ? none : file->second;
 }
 
 const State &hud::LastState() { return g_state; }

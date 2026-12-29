@@ -2,6 +2,7 @@
 //   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
+#include "killfeed.h"
 #include "effects.h"
 #include "gl_2d.h"
 #include "setting.h"
@@ -83,6 +84,26 @@ void Fill(int x, int y, int w, int h, int r, int g, int b, int a) {
     if (w < 4 && y > H * 3 / 4) g_lines++;
     glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); glColor4ub(GLubyte(r), GLubyte(g), GLubyte(b), GLubyte(a)); glBegin(GL_QUADS); Box(x, y, w, h); glEnd(); glDisable(GL_BLEND);
 }
+// The engine's letters. It forgets a colour after using it once.
+struct Said { std::string text; int x, y, r, g, b; bool operator==(const Said &) const = default; };
+std::vector<Said> g_said;
+float g_textInk[3] = {1, 1, 1};
+int TextTall() { return H < 600 ? 12 : H < 768 ? 13 : H < 1024 ? 14 : H < 1200 ? 20 : 24; }
+void TextSize(const char *t, int *w, int *h) { *w = killfeed::Write(t, TextTall()).width - 2; *h = TextTall() + 1; }
+int SayText(int x, int y, char *t) {
+    const killfeed::Words words = killfeed::Write(t, TextTall());
+    g_said.push_back({t, x, y, int(lroundf(g_textInk[0] * 255)), int(lroundf(g_textInk[1] * 255)), int(lroundf(g_textInk[2] * 255))});
+    for (int pass = 1; pass >= 0; pass--) {
+        if (pass) glColor3f(0, 0, 0); else glColor3fv(g_textInk);
+        glBegin(GL_QUADS); for (int j = 0; j < words.height; j++) for (int i = 0; i < words.width; i++) if (words.ink[size_t(j) * words.width + i] > 127) Box(x + i + pass, y + j + pass, 1, 1); glEnd();
+    }
+    g_textInk[0] = g_textInk[1] = g_textInk[2] = 1;
+    return x + words.width - 2;
+}
+struct { const char *name; int team; } g_players[] = {{nullptr, 0}, {"You", 2}, {"Viktor", 1}, {"L\xC3\xA9on", 2}, {"xX_a_very_long_player_name_Xx", 1}, {"Watcher", 3}};
+void __fastcall ScreenSize(void *, void *, int *w, int *h) { *w = W; *h = H; }
+void __fastcall BaseSize(void *, void *, int *w, int *h) { *w = 640; *h = 480; }
+void FillBlend(int x, int y, int w, int h, int r, int g, int b, int a) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glColor4ub(GLubyte(r), GLubyte(g), GLubyte(b), GLubyte(a)); glBegin(GL_QUADS); Box(x, y, w, h); glEnd(); glDisable(GL_BLEND); }
 client_sprite_t *List(char *path, int *count) {
     std::ifstream f(g_game + "/cstrike/" + path);
     std::vector<client_sprite_t> out;
@@ -183,12 +204,13 @@ int main(int argc, char **argv) {
     engine.pfnSPR_Frames = [](HSPRITE) { return 8; }; engine.pfnSPR_Height = [](HSPRITE s, int) { return g_pictures[s].height; }; engine.pfnSPR_Width = [](HSPRITE s, int) { return g_pictures[s].width; };
     engine.pfnSPR_Set = [](HSPRITE s, int r, int g, int b) { g_ink = {s, r, g, b}; };
     engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = DrawSprite;
-    engine.pfnFillRGBA = engine.pfnFillRGBABlend = Fill;
+    engine.pfnFillRGBA = Fill; engine.pfnFillRGBABlend = FillBlend;
     engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return 8; };
+    engine.pfnDrawConsoleString = SayText; engine.pfnDrawConsoleStringLen = TextSize; engine.pfnDrawSetTextColor = [](float r, float g, float b) { g_textInk[0] = r; g_textInk[1] = g; g_textInk[2] = b; };
     engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = W; s->iHeight = H; s->iFlags = 1; s->iCharHeight = 16; for (short &w : s->charWidths) w = 8; return 1; };
     engine.pfnHookUserMsg = [](char *n, pfnUserMsgHook f) { g_hooks[n] = f; return 1; };
     engine.GetClientTime = [] { return g_now; }; engine.GetLocalPlayer = [] { return &g_entities[1]; }; engine.GetEntityByIndex = [](int i) { return &g_entities[i & 31]; };
-    engine.pfnGetPlayerInfo = [](int i, hud_player_info_t *p) { memset(p, 0, sizeof *p); if (i < 3) p->name = const_cast<char *>("someone"); p->thisplayer = i == 1; };
+    engine.pfnGetPlayerInfo = [](int i, hud_player_info_t *p) { memset(p, 0, sizeof *p); if (i < 6) p->name = const_cast<char *>(g_players[i].name); p->thisplayer = i == 1; };
     engine.pfnGetGameDirectory = []() -> const char * { return "cstrike"; }; engine.pfnGetLevelName = []() -> const char * { return "maps/de_dust2.bsp"; };
     engine.GetMaxClients = [] { return 32; }; engine.IsSpectateOnly = [] { return 0; };
     engine.COM_LoadFile = [](char *, int, int *n) -> byte * { if (n) *n = 0; return nullptr; };
@@ -199,12 +221,15 @@ int main(int argc, char **argv) {
 
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
-    hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list); effects::WrapEngine(&list);
+    hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list);
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
     // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
     FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
+    g_surfaceTable[32] = reinterpret_cast<void *>(ScreenSize);   // the killfeed's places depend on both
+    g_surfaceTable[82] = reinterpret_cast<void *>(BaseSize);
     SetCurrentDirectoryA(g_game.c_str());
     const Factory files = Load(g_game + "\\FileSystem_Stdio.dll"), vgui = Load(g_game + "\\vgui2.dll"), menu = Load(g_game + "\\valve\\cl_dlls\\GameUI.dll");
     auto *fs = static_cast<IFileSystem *>(files("VFileSystem009", nullptr)); fs->Mount();
@@ -218,6 +243,8 @@ int main(int argc, char **argv) {
     void *&windows = *reinterpret_cast<void **>(dll + 0x145558);
     windows = *reinterpret_cast<void **>(dll + 0x14555C) = nullptr;
     static void *quiet[100], **quietTable = quiet; for (void *&q : quiet) q = reinterpret_cast<void *>(&Quiet<0>);
+    quiet[3] = reinterpret_cast<void *>(+[] { return 1; });   // "yes, text may be drawn now"
+    quiet[5] = reinterpret_cast<void *>(&Quiet<0, int, int>);   // told about every death
 
     client_data_t me{}; me.iWeaponBits = 1u << 31; me.fov = 90;
     using Pixels = std::vector<uint8_t>;
@@ -226,8 +253,8 @@ int main(int argc, char **argv) {
         // Sky, a wall and sand, so the picture has bright and dark places.
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
-        g_drawn = g_lines = g_letters = 0; windows = &quietTable;
-        hud::BeforeRedraw(); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); hud::AfterRedraw();
+        g_drawn = g_lines = g_letters = 0; g_said.clear(); windows = &quietTable;
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); hud::AfterRedraw(); killfeed::AfterRedraw();
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
         return p;
@@ -343,6 +370,56 @@ int main(int argc, char **argv) {
         smoke(grenade, 0, 400, 0, 0); Check(eachStream(purple), "and the stream");
         smoke("events/createexplo.sc", 0, 0, 0, 0); Check(eachStream(grey), "smoke of an explosion stays grey");
         g_commands.at("effects_reset")();
+    }
+
+    // The killfeed: real deaths, sent to the game the way a server does.
+    {
+        for (int i = 1; i <= 5; i++) *reinterpret_cast<short *>(dll + 0x12F44A + i * 116) = static_cast<short>(g_players[i].team);
+        const auto kill = [&](int killer, int victim, bool head, const char *with) {
+            std::vector<int> d{killer, victim, head}; for (const char *c = with; ; c++) { d.push_back(*c); if (!*c) break; }
+            windows = &quietTable; Send("DeathMsg", d); windows = nullptr;
+        };
+        const auto area = [&](const Pixels &x, const Pixels &y) {
+            std::array<int, 4> r{W, H, 0, 0};
+            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
+            return r;
+        };
+        const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
+        const auto normal_ = [&] { for (const char *n : killfeed::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto count = [&](const Pixels &p, const std::array<int, 4> &r, int red, int green, int blue) { int n = 0; for (int j = r[1]; j < r[3]; j++) for (int i = r[0]; i < r[2]; i++) { const uint8_t *c = &p[(size_t(H - 1 - j) * W + i) * 3]; n += abs(c[0] - red) < 3 && abs(c[1] - green) < 3 && abs(c[2] - blue) < 3; } return n; };
+        g_now += 30; normal_(); redraw(); const Pixels none = still();
+        kill(2, 3, false, "awp"); kill(1, 2, true, "ak47"); kill(3, 3, false, "grenade"); kill(1, 4, false, "m4a1");
+        const Pixels theirsFeed = still(); save("feed_game", theirsFeed); const std::vector<Said> said = g_said; const auto at = area(none, theirsFeed); show("the game's killfeed", at);
+        for (const Said &s : said) printf("  %-30s %d %d  %d %d %d\n", s.text.c_str(), s.x, s.y, s.r, s.g, s.b);
+        Check(said.size() == 7, "the game shows four lines, one without a killer");
+        set("killfeed_background", 1); const Pixels held = still(); set("killfeed_background", 0);
+        Check(g_said == said, "held back and drawn again, every name is where it was and in its own colour");
+        set("killfeed_me", 1); set("killfeed_me_red", 10); set("killfeed_me_green", 255); set("killfeed_me_blue", 20); const Pixels boxed = still(); save("feed_me", boxed);
+        Check(g_said == said, "a box around your kills moves nothing");
+        { std::vector<int> has; for (const Said &s : said) if (s.text != "You") { const std::array<int, 4> line{at[0] - 12, s.y, W, s.y + TextTall()}; has.push_back(count(boxed, line, 10, 255, 20) > 40); }
+          Check(has == std::vector<int>({0, 0, 1, 0, 1}), "only your own kills have a box, not other kills or a suicide"); }
+        normal_(); set("killfeed_ct_red", 1); set("killfeed_ct_green", 2); set("killfeed_ct_blue", 3); set("killfeed_t_red", 4); still();
+        for (const Said &s : g_said) Check(s.text == "Viktor" || s.text[0] == 'x' ? s.r == 4 && s.g == 64 : s.r == 1 && s.g == 2 && s.b == 3, "each team has its colour, " + s.text);
+        normal_(); set("killfeed_x", 0); const auto left = area(none, still()); show("left", left); Check(left[0] < 40 && left[2] < W / 2 + 60, "it moves to the left, and nothing stays behind");
+        set("killfeed_x", 50); set("killfeed_y", 100); const auto down = area(none, still()); show("down", down); Check(down[3] < H && down[3] > H * 3 / 4 && abs(down[0] + down[2] - W) < 8, "it moves to the bottom, in the middle");
+        normal_(); set("killfeed_scale", 1.5f); set("killfeed_me", 1); const Pixels big = still(); save("feed_big", big); const auto bigger = area(none, big); show("bigger", bigger); Check(g_said.empty() && bigger[2] <= W && (bigger[3] - bigger[1]) > 1.35f * (at[3] - at[1]) && bigger[1] >= 0, "bigger, and still on the screen");
+        Check(glGetError() == 0, "no drawing errors in the killfeed");
+        set("killfeed_scale", 2.5f); set("killfeed_y", 50); set("killfeed_background", 120); save("feed_huge", still());
+        normal_(); set("killfeed_scale", .7f); save("feed_small", still());
+        // Other text on the screen has to stay, with its own colour and nobody else's.
+        normal_(); set("killfeed_me", 1);
+        { killfeed::BeforeRedraw(); g_said.clear(); char a[] = "a chat line", b[] = "more of it"; list.pfnDrawSetTextColor(1, 0, 0); const int end = list.pfnDrawConsoleString(10, 300, a); list.pfnDrawConsoleString(end, 300, b); killfeed::AfterRedraw();
+          Check(g_said.size() == 2 && g_said[0].text == a && g_said[0].r == 255 && g_said[0].g == 0 && g_said[1].g == 255 && g_said[1].x == end, "other text is drawn as always"); }
+        // How long a line stays.
+        g_now += 30; normal_(); redraw(); kill(2, 3, false, "awp"); g_now += 5; redraw(); const size_t early = g_said.size(); g_now += 2; redraw(); Check(early == 2 && g_said.empty(), "a line stays six seconds");
+        set("killfeed_time", 12); kill(2, 3, false, "awp"); g_now += 10; redraw(); const size_t late = g_said.size(); g_now += 3; redraw(); Check(late == 2 && g_said.empty(), "or as long as you say");
+        // Your kill has gone, and someone else's is the only one left.
+        normal_(); g_now += 30; redraw(); kill(1, 2, false, "ak47"); g_now += 4; redraw(); kill(2, 3, false, "awp"); g_now += 3; set("killfeed_me", 1); set("killfeed_me_red", 10); set("killfeed_me_green", 255); set("killfeed_me_blue", 20);
+        const Pixels one = redraw(); Check(g_said.size() == 2 && count(one, {W / 2, 0, W, H / 4}, 10, 255, 20) == 0, "the box goes away with your kill");
+        kill(1, 5, false, "teammate"); kill(0, 1, false, "world"); const Pixels odd = still(); save("feed_odd", odd); Check(g_said.size() == 5, "killing a teammate and falling to your death are shown too");
+        g_typed = {"killfeed_t_color", "9", "8", "7"}; g_commands.at("killfeed_t_color")(); Check(Var("killfeed_t_red")->value == 9 && Var("killfeed_t_blue")->value == 7, "killfeed_t_color sets all three");
+        g_commands.at("killfeed_reset")(); Check(Var("killfeed_t_red")->value == 255 && Var("killfeed_me")->value == 0, "killfeed_reset");
+        g_now += 30; redraw();
     }
 
     // Commands.

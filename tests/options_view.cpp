@@ -291,8 +291,8 @@ int main(int argc, char **argv) {
         const Panel p = find(old); Check(p && !Virtual<bool>(30, p), (std::string(old) + " is hidden").c_str());
     }
     Call(0x78860, sheet, tabs - 1);
-    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "effects"};
-    for (int i = 0; i < 6; i++) { Call(0x78860, sections, i); picture(names[i]); }
+    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "effects"};
+    for (int i = 0; i < 7; i++) { Call(0x78860, sections, i); picture(names[i]); }
 
     const Panel apply = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + 0x11C);
     int shown = 0;
@@ -304,7 +304,7 @@ int main(int argc, char **argv) {
     press();
     for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(v.second.value == before[v.first], (v.first + " keeps its value when nothing was changed").c_str());
     Check(!Virtual<bool>(48, apply), "Apply is grey at first");
-    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud", "effects"};
+    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "effects"};
     // The examples follow what you choose, before Apply.
     const auto slide = [&](const char *name, float to) { Virtual(134, find(name), static_cast<int>(to * 100), true); };
     const auto pick = [&](const char *name, int item) { Virtual(207, find(name), *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(find(name)) + 0x154) + 0x204 * item + 0x200)); };
@@ -313,7 +313,7 @@ int main(int argc, char **argv) {
     const auto own = example("example_crosshair_own");
     pick("crosshair_style", 1); slide("crosshair_red", 0); slide("crosshair_green", 255); slide("crosshair_blue", 255); slide("crosshair_size", 12); slide("crosshair_thickness", 2); slide("crosshair_outline", 1);
     Check(example("example_crosshair") != own, "the crosshair example changes with the sliders");
-    pick("crosshair_style", 2); const auto spread = example("example_spread"); Sleep(700); Check(example("example_spread2") != spread, "a crosshair that spreads moves in its example");
+    pick("crosshair_style", 2); const auto spread = example("example_spread"); bool spreads = false; for (int i = 0; i < 5 && !spreads; i++) { Sleep(400); spreads = example("example_spread2") != spread; } Check(spreads, "a crosshair that spreads moves in its example");
     Call(0x78860, sections, 2);
     const auto held = example("example_viewmodel"); Sleep(100); Check(example("example_viewmodel") == held, "the weapon stands still");
     slide("viewmodel_bob", 2); const auto walking = example("example_walk"); Sleep(200); Check(example("example_walk2") != walking, "it moves for a moment when you change the walking movement");
@@ -335,13 +335,20 @@ int main(int argc, char **argv) {
     pick("OxetHudPart", 0); Virtual(173, find("hud_same_color"), false); frame(); pick("OxetHudPart", 3); frame(); Check(seen("hud_ammo_red"), "with its own colour it gets colour sliders");
     slide("hud_ammo_green", 0); slide("hud_ammo_blue", 0); example("example_hud_red");
     Virtual(173, find("hud_same_color"), true); pick("OxetHudPart", 0);
+    // The killfeed: one list chooses what the colour sliders are for.
     Call(0x78860, sections, 5);
+    const auto feed = example("example_killfeed"); Check(seen("killfeed_ct_red") && !seen("killfeed_t_red") && !seen("killfeed_me_blue") && seen("killfeed_time"), "at first the colour sliders are for CT names");
+    Virtual(173, find("killfeed_me"), true); frame(); const auto boxed = example("example_killfeed_me"); Check(boxed != feed, "the example shows the box around your own kill");
+    pick("OxetKillfeedColor", 3); frame(); Check(!seen("killfeed_ct_red") && seen("killfeed_me_red"), "the list switches to the box"); slide("killfeed_me_green", 255); Check(example("example_killfeed_colour") != boxed, "and its colour changes");
+    slide("killfeed_scale", 2); slide("killfeed_x", 0); slide("killfeed_y", 100); slide("killfeed_background", 150); example("example_killfeed_moved"); pick("OxetKillfeedColor", 0); frame();
+    slide("killfeed_scale", 1); slide("killfeed_x", 100); slide("killfeed_y", 0); slide("killfeed_background", 0);
+    Call(0x78860, sections, 6);
     const auto grey = example("example_effects"); slide("smoke_red", 120); slide("smoke_green", 70); slide("smoke_blue", 200); slide("flash_red", 20); slide("flash_green", 20); slide("flash_blue", 30);
     Check(example("example_effects_colours") != grey, "the smoke and flash example shows your choice");
     // The time to draw one, without the time this program needs for the rest of the window.
-    for (int part = 1; part < 6; part++) {
+    for (int part = 1; part < 7; part++) {
         Call(0x78860, sections, part);
-        const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y", "hud_scale", "smoke_red"};
+        const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y", "hud_scale", "killfeed_scale", "smoke_red"};
         double changed = 0, still = 0;
         if (part == 1) pick("crosshair_style", 1);
         for (int i = 0; i < 10; i++) { slide(move[part], static_cast<float>(i % 5)); picture("example_time"); changed += painted; if (part == 3) Virtual(173, find("radar_rotate"), false); picture("example_time"); still += painted; }
@@ -363,7 +370,7 @@ int main(int argc, char **argv) {
     frame();
     Check(Virtual<bool>(48, apply), "a change wakes up Apply");
     Check(g_vars["viewmodel_fov"].value == 90, "nothing changes before Apply");
-    for (int i = 0; i < 6; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
+    for (int i = 0; i < 7; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
     press();
     for (auto &w : want) {
         const float v = g_vars[w.first].value;

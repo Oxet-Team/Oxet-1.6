@@ -12,6 +12,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
 | Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
 | Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1` |
+| Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
 | Smoke and flash colours | `effects_help` | `effects_reset` | you choose a colour |
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
@@ -117,7 +118,28 @@ Setting a colour for one part switches `hud_same_color` to 0. If two parts would
 
 All of this works with both styles. With `hud_style 0`, everything at its normal value looks exactly like the game's own, and only the parts you change are different.
 
-Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, killfeed, chat, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
+Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, chat, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
+
+### Killfeed
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `killfeed_x` | Place across the screen: 0 is left, 100 is right | 0 to 100 | 100 |
+| `killfeed_y` | Place down the screen: 0 is top, 100 is bottom | 0 to 100 | 0 |
+| `killfeed_scale` | Size | 0.5 to 3 | 1 |
+| `killfeed_time` | How many seconds each line stays | 1 to 20 | 6 |
+| `killfeed_background` | Dark plate behind each line. 0 is none, 255 is solid | 0 to 255 | 0 |
+| `killfeed_me` | 1 puts a box around your own kills | 0 or 1 | 0 |
+| `killfeed_me_color` | Colour of that box: red, green, blue. For example `killfeed_me_color 255 200 0` | 0 to 255 each | 255 40 40 |
+| `killfeed_ct_color` | Colour of CT names | 0 to 255 each | 153 204 255 |
+| `killfeed_t_color` | Colour of T names | 0 to 255 each | 255 64 64 |
+| `killfeed_icon_color` | Colour of the weapons | 0 to 255 each | 255 80 0 |
+| `killfeed_me_red`, `killfeed_me_green`, `killfeed_me_blue` | Only one part of the box's colour | 0 to 255 | 255, 40, 40 |
+| `killfeed_ct_red`, `killfeed_ct_green`, `killfeed_ct_blue` | Only one part of that colour | 0 to 255 | 153, 204, 255 |
+| `killfeed_t_red`, `killfeed_t_green`, `killfeed_t_blue` | Only one part of that colour | 0 to 255 | 255, 64, 64 |
+| `killfeed_icon_red`, `killfeed_icon_green`, `killfeed_icon_blue` | Only one part of that colour | 0 to 255 | 255, 80, 0 |
+
+It shows the same deaths as the game's own, at most four at a time. With everything at its normal value the game draws it itself. Killing a teammate keeps its green weapon, so you can still tell. `killfeed_time` takes the place of the game's `hud_deathnotice_time`; at 6 the game's own setting counts. A different size needs the game's OpenGL mode.
 
 ### Smoke and flash colours
 
@@ -170,13 +192,10 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/mishamumladze/Oxet-1.6/issues/1)) |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
 
-### Killfeed and chat
+### Chat
 
 | Command | What it will do |
 |---|---|
-| `killfeed_x`, `killfeed_y`, `killfeed_scale` | Move and resize it |
-| `killfeed_time` | How long each line stays |
-| `killfeed_color_ct`, `killfeed_color_t`, `killfeed_color_me` | Team colours, and a highlight for your own kills |
 | `chat_x`, `chat_y`, `chat_scale` | Move and resize it |
 | `chat_time` | How long messages stay |
 | `chat_color` | Text colour |

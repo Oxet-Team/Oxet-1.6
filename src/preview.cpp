@@ -2,6 +2,7 @@
 #include "crosshair.h"
 #include "engine_files.h"
 #include "hud.h"
+#include "killfeed.h"
 #include "radar_map.h"
 #include "studio.h"
 
@@ -501,6 +502,107 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
     PutQuads(to, one, to.width / 2.f - W / 2 * fit, below + kClose / 2.f - H / 2 * fit, fit);
 }
 
+// ---------- killfeed ----------
+Sheet g_weapons;   // the game's own little pictures of the weapons
+
+// Top: your whole screen with the killfeed in its place. Below: two of its lines up close.
+void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+    if (!g_weapons.tried) { g_weapons.tried = true; ReadSprite("sprites/640hud1.spr", g_weapons.width, g_weapons.height, g_weapons.rgb); }
+    constexpr int kClose = 64, space = 6;
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
+    const float small = std::min(to.width / W, (to.height - kClose - space) / H);
+    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        const int sx = x - left;
+        if (y < tall && sx >= 0 && sx < wide) {
+            const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
+            to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
+        }
+        else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
+        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+    }
+
+    const killfeed::Look look = killfeed::ReadLook(value);
+    // The sizes the game uses, in the screen's pixels.
+    const float unit = H / 480;
+    const int letters = H < 600 ? 12 : H < 768 ? 13 : H < 1024 ? 14 : H < 1200 ? 20 : 24;
+    const killfeed::Home home{floorf(32 * unit), floorf(12 * unit), floorf(16 * unit)};
+    struct Death { const char *killer; bool killerCt; int s, t, w; bool head; const char *victim; bool victimCt, mine; };
+    constexpr Death kDeaths[] = {{"Viktor", false, 192, 128, 48, false, "Leon", true, false}, {"You", true, 192, 80, 48, true, "Viktor", false, true}, {"Marek", true, 192, 96, 48, false, "Ivan", false, false}};
+    struct Bit { float x; const killfeed::Words *words; int s, t, w; hud::Colour colour; };   // words, or a picture
+
+    // Draws lines whose places are in the screen's pixels.
+    const auto put = [&](const std::vector<killfeed::Line> &lines, const std::vector<std::vector<Bit>> &bits, float x0, float y0, float fit) {
+        const auto blend = [&](float x, float y, float w, float h, hud::Colour c, const auto &solid) {   // solid: how much of each pixel, from its place in the box
+            const float l = x0 + x * fit, t = y0 + y * fit;
+            for (int j = std::max(0, static_cast<int>(floorf(t))); j < std::min(to.height, static_cast<int>(ceilf(t + h * fit))); j++) for (int i = std::max(0, static_cast<int>(floorf(l))); i < std::min(to.width, static_cast<int>(ceilf(l + w * fit))); i++) {
+                constexpr int kFine = 4;
+                float sum[3]{};
+                for (int n = 0; n < kFine * kFine; n++) {
+                    const float u = (i + (n % kFine + .5f) / kFine - l) / fit, v = (j + (n / kFine + .5f) / kFine - t) / fit;
+                    if (u < 0 || v < 0 || u >= w || v >= h) continue;
+                    const Colour s = solid(u, v);
+                    sum[0] += s.r; sum[1] += s.g; sum[2] += s.b;
+                }
+                constexpr float k = 1.f / (kFine * kFine);
+                if (!to.Shows(i, j)) continue;
+                const Colour under = to.Get(i, j);
+                if (c.a > 0) to.Put(i, j, Mix(under, {c.r, c.g, c.b}, sum[0] * k * c.a));
+                else to.Put(i, j, {under.r + sum[0] * k * c.r, under.g + sum[1] * k * c.g, under.b + sum[2] * k * c.b});   // the game adds its pictures to what is behind them
+            }
+        };
+        killfeed::Plates(look, home, lines, look.scale, [&](int x, int y, int w, int h, int r, int g, int b, int a) {
+            // On the small screen a thin edge would nearly vanish, so there it gets a whole pixel.
+            const float least = 1 / fit;
+            blend(static_cast<float>(x), static_cast<float>(y), a == 255 ? std::max(static_cast<float>(w), least) : w, a == 255 ? std::max(static_cast<float>(h), least) : h, {float(r), float(g), float(b), a / 255.f}, [](float, float) { return Colour{1, 1, 1}; });
+        });
+        for (size_t i = 0; i < lines.size(); i++) for (const Bit &b : bits[i]) {
+            if (!b.words) {
+                if (g_weapons.rgb.empty()) continue;
+                blend(lines[i].x + b.x, lines[i].y, b.w * look.scale, 16 * look.scale, {b.colour.r, b.colour.g, b.colour.b, 0}, [&](float u, float v) {
+                    const int s = b.s + static_cast<int>(u / look.scale), t = b.t + static_cast<int>(v / look.scale);
+                    if (s >= g_weapons.width || t >= g_weapons.height) return Colour{};
+                    const uint8_t *p = &g_weapons.rgb[(static_cast<size_t>(t) * g_weapons.width + s) * 3];
+                    return Colour{p[0] / 255.f, p[1] / 255.f, p[2] / 255.f};
+                });
+                continue;
+            }
+            const auto ink = [&](float u, float v) { const float s = b.words->ink[static_cast<size_t>(v) * b.words->width + static_cast<size_t>(u)] / 255.f; return Colour{s, s, s}; };
+            const float w = static_cast<float>(b.words->width), h = static_cast<float>(b.words->height), away = std::max(1.f, roundf(look.scale));
+            blend(lines[i].x + b.x + away, lines[i].y + away, w, h, {0, 0, 0, 1}, ink);
+            blend(lines[i].x + b.x, lines[i].y, w, h, b.colour, ink);
+        }
+    };
+
+    std::vector<killfeed::Words> words;
+    words.reserve(std::size(kDeaths) * 2);
+    std::vector<killfeed::Line> lines;
+    std::vector<std::vector<Bit>> bits;
+    const float gap = floorf(5 * unit) * look.scale;
+    const int size = static_cast<int>(lroundf(letters * look.scale));
+    for (const Death &d : kDeaths) {
+        std::vector<Bit> line;
+        float x = 0;
+        const auto name = [&](const char *who, bool ct) { words.push_back(killfeed::Write(who, size)); line.push_back({x, &words.back(), 0, 0, 0, ct ? look.ct : look.t}); x += words.back().width; };
+        const auto picture = [&](int s, int t, int w) { line.push_back({x, nullptr, s, t, w, look.icon}); x += w * look.scale + gap; };
+        name(d.killer, d.killerCt); x += gap;
+        picture(d.s, d.t, d.w);
+        if (d.head) picture(0, 240, 36);
+        name(d.victim, d.victimCt);
+        lines.push_back({x, std::max(letters + 1, 16) * look.scale, d.mine});
+        bits.push_back(line);
+    }
+    killfeed::Place(look, home, W, H, look.scale, lines);
+    put(lines, bits, static_cast<float>(left), 0, small);
+
+    // Up close: the first two lines, as big as they really are if they fit.
+    lines.pop_back(); bits.pop_back();
+    const float widest = std::max(lines[0].wide, lines[1].wide), step = home.step * look.scale;
+    for (size_t i = 0; i < 2; i++) { lines[i].x = roundf((widest - lines[i].wide) * look.x); lines[i].y = roundf(step * i); }
+    const float high = step + lines[0].tall, fit = std::min({1.f, (to.width - 16) / (widest + 12 * look.scale), (kClose - 8) / (high + 8 * look.scale)});
+    put(lines, bits, (to.width - widest * fit) / 2, below + (kClose - high * fit) / 2, fit);
+}
+
 // ---------- smoke and flash ----------
 struct Puff { bool tried = false; int width = 0, height = 0; std::vector<uint8_t> rgb; } g_puff;
 
@@ -539,6 +641,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
         [] { std::vector<const char *> n = hud::SettingNames(); n.push_back("OxetHudPart"); return n; }(),
         {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
+        killfeed::SettingNames(),
     };
     return all[static_cast<int>(kind)];
 }
@@ -568,11 +671,12 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     case Kind::Radar: DrawRadar(to, screenWidth, screenHeight, value, seconds); break;
     case Kind::Hud: DrawHud(to, screenWidth, screenHeight, value); break;
     case Kind::Effects: DrawEffects(to, value); break;
+    case Kind::Killfeed: DrawKillfeed(to, screenWidth, screenHeight, value); break;
     }
     g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }
 
 void preview::Forget() {
-    g_weapon = {}; g_radar = {}; g_numbers = {}; g_puff = {};
+    g_weapon = {}; g_radar = {}; g_numbers = {}; g_weapons = {}; g_puff = {};
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }

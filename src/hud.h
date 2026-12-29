@@ -4,6 +4,7 @@
 #include "sdk.h"
 
 #include <functional>
+#include <string>
 
 namespace hud {
 void SetEngine(const cl_enginefunc_t *engine);
@@ -11,6 +12,7 @@ void Register();                          // adds the console commands
 void WrapEngine(cl_enginefunc_t *list);   // the list the original file draws with
 void BeforeRedraw();
 void AfterRedraw();
+const std::string &FileOf(HSPRITE sprite);   // which file the game loaded that picture from
 const State &LastState();                 // what the last frame showed
 
 using Value = std::function<float(const char *setting)>;

@@ -4,12 +4,13 @@
 #include "crosshair.h"
 #include "effects.h"
 #include "hud.h"
+#include "killfeed.h"
 #include "options_tab.h"
 #include "radar.h"
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.9.1"
+#define OXET_VERSION "0.10.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -26,11 +27,13 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     crosshair::SetEngine(engine);
     radar::SetEngine(engine);
     hud::SetEngine(engine);
+    killfeed::SetEngine(engine);
     effects::SetEngine(engine);
     options_tab::SetEngine(engine);
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
     radar::WrapEngine(list);
     hud::WrapEngine(list);
+    killfeed::WrapEngine(list);
     effects::WrapEngine(list);
     const int ok = original::Initialize(list, version);
     effects::HookSmoke();
@@ -46,9 +49,10 @@ extern "C" void Oxet_HUD_Init() {
     crosshair::Register();
     radar::Register();
     hud::Register();
+    killfeed::Register();
     effects::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, killfeed_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
@@ -61,8 +65,10 @@ extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
 extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     original::LoadOriginal();
     hud::BeforeRedraw();
+    killfeed::BeforeRedraw();
     const int answer = original::Redraw ? original::Redraw(time, intermission) : 0;
     hud::AfterRedraw();
+    killfeed::AfterRedraw();
     return answer;
 }
 

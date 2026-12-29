@@ -256,6 +256,11 @@ int main() {
     for (auto &v : g_vars) if (v.first.starts_with("hud_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "hud_help lists every setting, and it is saved");
     set("hud_ammo_x", 3); g_commands.at("hud_reset")(); Check(g_vars["hud_ammo_x"].value == 100 && !g_clash, "hud_reset puts everything back, and no name clashes");
 
+    // The killfeed too: hud_view checks how it looks.
+    g_console.clear(); g_commands.at("killfeed_help")();
+    int listed = 0; for (auto &v : g_vars) if (v.first.starts_with("killfeed_")) { listed++; Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "killfeed_help lists every setting, and it is saved"); }
+    set("killfeed_x", 3); g_commands.at("killfeed_reset")(); Check(listed == 18 && g_vars["killfeed_x"].value == 100 && !g_clash, "killfeed_reset puts everything back, and no name clashes");
+
     g_console.clear(); g_commands.at("effects_help")();
     for (const char *name : {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"}) Check(g_console.find(name) != std::string::npos && g_vars[name].flags & FCVAR_ARCHIVE, "effects_help lists every setting, and it is saved");
 

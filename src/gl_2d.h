@@ -3,6 +3,7 @@
 #include "sdk.h"
 
 #include <GL/gl.h>
+#include <vector>
 
 namespace gl2d {
 // Called through pointers, so Oxet still loads when the game runs without OpenGL.
@@ -30,6 +31,23 @@ public:
 private:
     GLint mode_ = 0, program_ = 0;
     float projection_[16], view_[16];
+};
+
+// Lets the engine draw its pictures and boxes anywhere, bigger or smaller. Needs OpenGL. Puts everything back at the end.
+class Resized {
+public:
+    explicit Resized(const cl_enginefunc_t *engine);
+    ~Resized();
+    Resized(const Resized &) = delete;
+    Resized &operator=(const Resized &) = delete;
+    void At(float x, float y, float scale);   // whatever is drawn at 0, 0 from now on ends up there
+    void Picture(HSPRITE sprite, int frame, const rect_s &from, int r, int g, int b);
+private:
+    struct Smoothed { HSPRITE sprite; GLint texture, smaller, bigger; };
+    const cl_enginefunc_t *engine_;
+    GLint mode_ = 0;
+    float view_[16], scale_ = 1;
+    std::vector<Smoothed> smoothed_;
 };
 
 // Settings for a picture that gets drawn smaller: smooth, and the card makes the smaller copies itself.

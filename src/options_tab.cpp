@@ -53,9 +53,11 @@ struct Control {
     int decimals;
     const char *choices[6];   // for a list: 0, 1, 2, ...
     int first;                // the number of the first choice
-    int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the kWhichPart list
+    int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the list above it
 };
-constexpr const char *kWhichPart = "OxetHudPart";   // a list that only changes what the tab shows. It is not a setting
+// Lists that only change what the tab shows. They are not settings.
+constexpr const char *kWhichPart = "OxetHudPart", *kWhichColour = "OxetKillfeedColor";
+bool OnlyShows(const char *name) { return name == kWhichPart || name == kWhichColour; }
 // Where things go in each part, in the menu's pixels. An example is a picture of what your choices look like.
 struct Section {
     const char *name;
@@ -70,6 +72,7 @@ const Section kSections[] = {
     {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
+    {"Killfeed", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Killfeed, 326, 12, 196, 196},
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
 };
 const Control kControls[] = {
@@ -153,12 +156,32 @@ const Control kControls[] = {
     {4, 1, Kind::Slider, "hud_timer_green", "Green", 0, {}, 0, 6},
     {4, 1, Kind::Slider, "hud_timer_blue", "Blue", 0, {}, 0, 6},
 
-    {5, 0, Kind::Slider, "smoke_red", "Smoke red"},
-    {5, 0, Kind::Slider, "smoke_green", "Smoke green"},
-    {5, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
-    {5, 1, Kind::Slider, "flash_red", "Flash red"},
-    {5, 1, Kind::Slider, "flash_green", "Flash green"},
-    {5, 1, Kind::Slider, "flash_blue", "Flash blue"},
+    {5, 0, Kind::Slider, "killfeed_x", "Place, left to right"},
+    {5, 0, Kind::Slider, "killfeed_y", "Place, top to bottom"},
+    {5, 0, Kind::Slider, "killfeed_scale", "Size", 1},
+    {5, 0, Kind::Slider, "killfeed_background", "Background"},
+    {5, 0, Kind::Slider, "killfeed_time", "Seconds on screen"},
+    {5, 1, Kind::Check, "killfeed_me", "Box your own kills"},
+    {5, 1, Kind::List, kWhichColour, "Color of", 0, {"CT names", "T names", "Weapons", "The box"}},
+    {5, 1, Kind::Slider, "killfeed_ct_red", "Red", 0, {}, 0, 1},
+    {5, 1, Kind::Slider, "killfeed_ct_green", "Green", 0, {}, 0, 1},
+    {5, 1, Kind::Slider, "killfeed_ct_blue", "Blue", 0, {}, 0, 1},
+    {5, 1, Kind::Slider, "killfeed_t_red", "Red", 0, {}, 0, 2},
+    {5, 1, Kind::Slider, "killfeed_t_green", "Green", 0, {}, 0, 2},
+    {5, 1, Kind::Slider, "killfeed_t_blue", "Blue", 0, {}, 0, 2},
+    {5, 1, Kind::Slider, "killfeed_icon_red", "Red", 0, {}, 0, 3},
+    {5, 1, Kind::Slider, "killfeed_icon_green", "Green", 0, {}, 0, 3},
+    {5, 1, Kind::Slider, "killfeed_icon_blue", "Blue", 0, {}, 0, 3},
+    {5, 1, Kind::Slider, "killfeed_me_red", "Red", 0, {}, 0, 4},
+    {5, 1, Kind::Slider, "killfeed_me_green", "Green", 0, {}, 0, 4},
+    {5, 1, Kind::Slider, "killfeed_me_blue", "Blue", 0, {}, 0, 4},
+
+    {6, 0, Kind::Slider, "smoke_red", "Smoke red"},
+    {6, 0, Kind::Slider, "smoke_green", "Smoke green"},
+    {6, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
+    {6, 1, Kind::Slider, "flash_red", "Flash red"},
+    {6, 1, Kind::Slider, "flash_green", "Flash green"},
+    {6, 1, Kind::Slider, "flash_blue", "Flash blue"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -197,12 +220,12 @@ float Chosen(const char *name) {
 
 // Only the HUD part being changed shows its sliders, and its colours only when it has its own.
 void ShowGroups() {
-    const int chosen = static_cast<int>(Chosen(kWhichPart)) + 1;
+    const int part = static_cast<int>(Chosen(kWhichPart)) + 1, colour = static_cast<int>(Chosen(kWhichColour)) + 1;
     const bool same = Chosen("hud_same_color") >= .5f;
     for (int i = 0; i < kCount; i++) {
         const Control &c = kControls[i];
         if (!c.group) continue;
-        bool show = c.group == chosen && !(same && c.group > 1 && c.column == 1);
+        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == colour;
         if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
@@ -217,13 +240,13 @@ void WriteCaptions() {
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
-        if (s == 5) text = "Only the color changes, not how\nthick or how long.";
+        if (s == 6) text = "Only the color changes, not how\nthick or how long.";
         Virtual(kSetText, g_captions[s], text);
     }
 }
 
 bool Changed(int i) {
-    if (!g_controls[i] || kControls[i].setting == kWhichPart) return false;
+    if (!g_controls[i] || OnlyShows(kControls[i].setting)) return false;
     const DWORD ask[] = {kSliderChanged, kCheckChanged, kListChanged};
     return Call<bool>(ask[static_cast<int>(kControls[i].kind)], g_controls[i]);
 }
@@ -344,7 +367,7 @@ void AddTab(Panel dialog) {
         for (int i = 0; i < kCount; i++) {
             const Control &c = kControls[i];
             const Setting *setting = Setting::Find(c.setting);
-            if (c.section != s || (!setting && c.setting != kWhichPart)) continue;
+            if (c.section != s || (!setting && !OnlyShows(c.setting))) continue;
             const Panel parent = g_sections[s];
             const int left = part.left[c.column];
             const int top = down[c.column][c.group];

@@ -20,7 +20,7 @@ target_include_directories(sdk INTERFACE src)
 target_compile_definitions(sdk INTERFACE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(sdk INTERFACE /W4 /external:W0 /utf-8 /permissive-)
 
-add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/hud.cpp src/hud_look.cpp src/effects.cpp src/options_tab.cpp src/preview.cpp src/client.def)
+add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/hud.cpp src/hud_look.cpp src/killfeed.cpp src/effects.cpp src/options_tab.cpp src/preview.cpp src/client.def)
 target_link_libraries(client PRIVATE sdk user32 gdi32)
 
 # A pretend game: a stand-in for Valve's file plus a program that calls Oxet the way the engine does.
@@ -33,7 +33,7 @@ add_executable(radar_map_view tests/radar_map_view.cpp src/radar_map.cpp src/rt_
 target_link_libraries(radar_map_view PRIVATE sdk)
 add_executable(radar_view tests/radar_view.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/rt_map.cpp)
 target_link_libraries(radar_view PRIVATE sdk opengl32 gdi32 user32)
-add_executable(hud_view tests/hud_view.cpp src/hud.cpp src/hud_look.cpp src/gl_2d.cpp src/effects.cpp)
+add_executable(hud_view tests/hud_view.cpp src/hud.cpp src/hud_look.cpp src/killfeed.cpp src/gl_2d.cpp src/effects.cpp)
 target_link_libraries(hud_view PRIVATE sdk opengl32 gdi32 user32)
 add_executable(effects_view tests/effects_view.cpp src/effects.cpp)
 target_link_libraries(effects_view PRIVATE sdk)
