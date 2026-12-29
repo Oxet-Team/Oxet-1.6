@@ -10,6 +10,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 |---|---|---|---|
 | Viewmodel position | `viewmodel_help` | `viewmodel_reset` | always on |
 | Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
+| Scope crosshair | `scope_help` | `scope_reset` | you change something |
 | Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
 | Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1` |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
@@ -47,7 +48,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | `crosshair_blue` | Only the blue part | 0 to 255 | 50 |
 | `crosshair_alpha` | 0 is invisible, 255 is solid | 0 to 255 | 255 |
 
-Your crosshair appears only where the game would draw its own. Sniper rifles still have none until you zoom in, and the scope stays the same.
+Your crosshair appears only where the game would draw its own. Sniper rifles still have none until you zoom in. For the crosshair inside the scope, see the next part.
 
 With `crosshair_style 2`, a gap of 4 sits where the game's own crosshair does. Higher is wider, lower is tighter.
 
@@ -61,6 +62,26 @@ crosshair_thickness 2
 crosshair_outline 1
 crosshair_color 0 255 255
 ```
+
+### Scope crosshair
+
+The lines you see when you zoom in with a sniper rifle: Scout, AWP, G3SG1 and SG 550.
+
+| Setting | What it does | Range | Normal |
+|---|---|---|---|
+| `scope_length` | Length of the lines, in percent. 100 reaches the edge of the scope | 0 to 100 | 100 |
+| `scope_gap` | Space in the middle. It grows with your screen | 0 to 200 | 10 |
+| `scope_thickness` | Thickness of the lines, in pixels | 1 to 20 | 1 |
+| `scope_outline` | Thickness of the black edge, in pixels. 0 is none | 0 to 5 | 0 |
+| `scope_dot` | Size of a dot in the middle, in pixels. 0 is none | 0 to 20 | 0 |
+| `scope_t` | 1 removes the top line | 0 or 1 | 0 |
+| `scope_color` | Sets the colour with three numbers: red, green, blue. For example `scope_color 0 255 0` | 0 to 255 each | 0 0 0 |
+| `scope_red` | Only the red part | 0 to 255 | 0 |
+| `scope_green` | Only the green part | 0 to 255 | 0 |
+| `scope_blue` | Only the blue part | 0 to 255 | 0 |
+| `scope_alpha` | 0 is invisible, 255 is solid | 0 to 255 | 255 |
+
+Only the lines change. The black around the scope and the zoom stay the game's own, so you never see more than other players. With everything at its normal value the game draws the lines itself.
 
 ### Map radar
 

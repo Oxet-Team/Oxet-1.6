@@ -56,8 +56,8 @@ struct Control {
     int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the list above it
 };
 // Lists that only change what the tab shows. They are not settings.
-constexpr const char *kWhichPart = "OxetHudPart", *kWhichColour = "OxetKillfeedColor";
-bool OnlyShows(const char *name) { return name == kWhichPart || name == kWhichColour; }
+constexpr const char *kWhichPart = "OxetHudPart", *kWhichColour = "OxetKillfeedColor", *kWhichCrosshair = "OxetCrosshairPart";
+bool OnlyShows(const char *name) { return name == kWhichPart || name == kWhichColour || name == kWhichCrosshair; }
 // Where things go in each part, in the menu's pixels. An example is a picture of what your choices look like.
 struct Section {
     const char *name;
@@ -68,7 +68,7 @@ struct Section {
 };
 const Section kSections[] = {
     {"Video", {20, 258}, {8, 8}, 216, 46},
-    {"Crosshair", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Crosshair, 326, 12, 196, 196},
+    {"Crosshair", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Crosshair, 326, 12, 196, 196},
     {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
@@ -84,17 +84,28 @@ const Control kControls[] = {
     {0, 1, Kind::Check, "firstperson_body", "See your own body"},
     {0, 1, Kind::Slider, "firstperson_body_back", "Body distance behind your eyes"},
 
-    {1, 0, Kind::List, "crosshair_style", "Crosshair", 0, {"The game's own", "Oxet, stands still", "Oxet, spreads out"}},
-    {1, 0, Kind::Slider, "crosshair_size", "Length"},
-    {1, 0, Kind::Slider, "crosshair_gap", "Gap"},
-    {1, 0, Kind::Slider, "crosshair_thickness", "Thickness"},
-    {1, 0, Kind::Slider, "crosshair_outline", "Black edge"},
-    {1, 1, Kind::Slider, "crosshair_red", "Red"},
-    {1, 1, Kind::Slider, "crosshair_green", "Green"},
-    {1, 1, Kind::Slider, "crosshair_blue", "Blue"},
-    {1, 1, Kind::Slider, "crosshair_alpha", "Opacity"},
-    {1, 1, Kind::Check, "crosshair_dot", "Dot in the middle"},
-    {1, 1, Kind::Check, "crosshair_t", "No top line"},
+    {1, 0, Kind::List, kWhichCrosshair, "Change", 0, {"Normal crosshair", "Sniper scope"}},
+    {1, 0, Kind::List, "crosshair_style", "Crosshair", 0, {"The game's own", "Oxet, stands still", "Oxet, spreads out"}, 0, 1},
+    {1, 0, Kind::Slider, "crosshair_size", "Length", 0, {}, 0, 1},
+    {1, 0, Kind::Slider, "crosshair_gap", "Gap", 0, {}, 0, 1},
+    {1, 0, Kind::Slider, "crosshair_thickness", "Thickness", 0, {}, 0, 1},
+    {1, 0, Kind::Slider, "crosshair_outline", "Black edge", 0, {}, 0, 1},
+    {1, 1, Kind::Slider, "crosshair_red", "Red", 0, {}, 0, 1},
+    {1, 1, Kind::Slider, "crosshair_green", "Green", 0, {}, 0, 1},
+    {1, 1, Kind::Slider, "crosshair_blue", "Blue", 0, {}, 0, 1},
+    {1, 1, Kind::Slider, "crosshair_alpha", "Opacity", 0, {}, 0, 1},
+    {1, 1, Kind::Check, "crosshair_dot", "Dot in the middle", 0, {}, 0, 1},
+    {1, 1, Kind::Check, "crosshair_t", "No top line", 0, {}, 0, 1},
+    {1, 0, Kind::Slider, "scope_length", "Length", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_gap", "Gap", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_thickness", "Thickness", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_outline", "Black edge", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_dot", "Dot in the middle", 0, {}, 0, 2},
+    {1, 1, Kind::Slider, "scope_red", "Red", 0, {}, 0, 2},
+    {1, 1, Kind::Slider, "scope_green", "Green", 0, {}, 0, 2},
+    {1, 1, Kind::Slider, "scope_blue", "Blue", 0, {}, 0, 2},
+    {1, 1, Kind::Slider, "scope_alpha", "Opacity", 0, {}, 0, 2},
+    {1, 1, Kind::Check, "scope_t", "No top line", 0, {}, 0, 2},
 
     {2, 0, Kind::Slider, "viewmodel_offset_x", "Left or right", 1},
     {2, 0, Kind::Slider, "viewmodel_offset_y", "Back or forward", 1},
@@ -220,12 +231,12 @@ float Chosen(const char *name) {
 
 // Only the HUD part being changed shows its sliders, and its colours only when it has its own.
 void ShowGroups() {
-    const int part = static_cast<int>(Chosen(kWhichPart)) + 1, colour = static_cast<int>(Chosen(kWhichColour)) + 1;
+    const int part = static_cast<int>(Chosen(kWhichPart)) + 1, colour = static_cast<int>(Chosen(kWhichColour)) + 1, crosshair = static_cast<int>(Chosen(kWhichCrosshair)) + 1;
     const bool same = Chosen("hud_same_color") >= .5f;
     for (int i = 0; i < kCount; i++) {
         const Control &c = kControls[i];
         if (!c.group) continue;
-        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == colour;
+        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == (c.section == 1 ? crosshair : colour);
         if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
@@ -236,7 +247,7 @@ void WriteCaptions() {
     for (int s = 0; s < kPages; s++) {
         if (!g_captions[s]) continue;
         const char *text = "";
-        if (s == 1) text = Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
+        if (s == 1) text = Chosen(kWhichCrosshair) >= .5f ? "Top: the whole scope.\nBelow: the middle at its real size." : Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";

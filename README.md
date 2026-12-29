@@ -2,7 +2,7 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.10.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.11.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
@@ -14,6 +14,7 @@ The same settings are console commands:
 |---|---|
 | Viewmodel position | `viewmodel_help` |
 | Custom crosshair | `crosshair_style 1`, then `crosshair_help` |
+| Scope crosshair for sniper rifles | `scope_color 0 255 0`, then `scope_help` |
 | Map radar | `radar_style 1`, then `radar_help` |
 | Your own HUD | `hud_help`. `hud_style 1` for Oxet's numbers |
 | Killfeed | `killfeed_help`. `killfeed_me 1` for a box around your own kills |
@@ -28,6 +29,7 @@ The same settings are console commands:
 - **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
 - **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair, HUD and killfeed examples use the same code as the real ones.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
+- **Scope crosshair:** the game draws the lines in its scope with the functions its windows use. While it draws the HUD, Oxet watches those, catches the four lines and draws yours. The black around the scope is still drawn by the game.
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
 - **Your own HUD:** the game draws health, armor, ammo, money and the timer as small number pictures. Oxet reads the numbers off those pictures as they are drawn, leaves them out, and draws its own. So it knows nothing the game would not show, and what the game hides stays hidden. If you change the game's own numbers instead, Oxet holds back the parts you changed and has the engine draw the same pictures again in their new place, size and color.
 - **Killfeed:** if you change it, Oxet catches the names and weapons the game draws there and draws them again in their new place, size and color. It knows which kills are yours from the same message the server sends to every player.

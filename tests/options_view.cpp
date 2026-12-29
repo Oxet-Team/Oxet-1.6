@@ -314,6 +314,11 @@ int main(int argc, char **argv) {
     pick("crosshair_style", 1); slide("crosshair_red", 0); slide("crosshair_green", 255); slide("crosshair_blue", 255); slide("crosshair_size", 12); slide("crosshair_thickness", 2); slide("crosshair_outline", 1);
     Check(example("example_crosshair") != own, "the crosshair example changes with the sliders");
     pick("crosshair_style", 2); const auto spread = example("example_spread"); bool spreads = false; for (int i = 0; i < 5 && !spreads; i++) { Sleep(400); spreads = example("example_spread2") != spread; } Check(spreads, "a crosshair that spreads moves in its example");
+    const auto visible = [&](const char *name) { return Virtual<bool>(30, find(name)); };
+    Check(visible("crosshair_size") && !visible("scope_dot"), "at first the sliders are for the normal crosshair");
+    pick("OxetCrosshairPart", 1); frame(); Check(!visible("crosshair_size") && !visible("crosshair_style") && visible("scope_dot") && visible("scope_t"), "the list switches to the sniper scope");
+    const auto scoped = example("example_scope"); slide("scope_red", 255); slide("scope_thickness", 3); slide("scope_dot", 6); slide("scope_outline", 1); Check(example("example_scope2") != scoped, "the scope example shows your choice");
+    slide("scope_gap", 60); slide("scope_length", 50); example("example_scope3"); pick("OxetCrosshairPart", 0); frame();
     Call(0x78860, sections, 2);
     const auto held = example("example_viewmodel"); Sleep(100); Check(example("example_viewmodel") == held, "the weapon stands still");
     slide("viewmodel_bob", 2); const auto walking = example("example_walk"); Sleep(200); Check(example("example_walk2") != walking, "it moves for a moment when you change the walking movement");

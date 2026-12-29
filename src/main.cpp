@@ -8,9 +8,10 @@
 #include "options_tab.h"
 #include "radar.h"
 #include "raytracing.h"
+#include "scope.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.10.0"
+#define OXET_VERSION "0.11.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -25,6 +26,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     raytracing::SetEngine(engine);
     body::SetEngine(engine);
     crosshair::SetEngine(engine);
+    scope::SetEngine(engine);
     radar::SetEngine(engine);
     hud::SetEngine(engine);
     killfeed::SetEngine(engine);
@@ -47,12 +49,13 @@ extern "C" void Oxet_HUD_Init() {
     raytracing::Register();
     body::Register();
     crosshair::Register();
+    scope::Register();
     radar::Register();
     hud::Register();
     killfeed::Register();
     effects::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, killfeed_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
@@ -66,7 +69,9 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     original::LoadOriginal();
     hud::BeforeRedraw();
     killfeed::BeforeRedraw();
+    scope::BeforeRedraw(scope::Surface());
     const int answer = original::Redraw ? original::Redraw(time, intermission) : 0;
+    scope::AfterRedraw();
     hud::AfterRedraw();
     killfeed::AfterRedraw();
     return answer;

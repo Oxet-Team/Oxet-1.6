@@ -3,6 +3,7 @@
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
 #include "killfeed.h"
+#include "scope.h"
 #include "effects.h"
 #include "gl_2d.h"
 #include "setting.h"
@@ -129,6 +130,12 @@ template <int Slot, size_t... N> void *Pick(int count, std::index_sequence<N...>
     return all[count];
 }
 template <size_t... S> void FillTable(void **table, const char *counts, std::index_sequence<S...>) { ((table[S] = Pick<static_cast<int>(S)>(counts[S] - '0', std::make_index_sequence<10>{})), ...); }
+// The two functions the scope's lines are drawn with.
+struct Rect { int x0, y0, x1, y1, r, g, b, a; bool operator==(const Rect &) const = default; };
+std::vector<Rect> g_rects;
+int g_rectInk[4];
+void __fastcall RectColour(void *, void *, int r, int g, int b, int a) { g_rectInk[0] = r; g_rectInk[1] = g; g_rectInk[2] = b; g_rectInk[3] = a; }
+void __fastcall FillRect_(void *, void *, int x0, int y0, int x1, int y1) { const int *c = g_rectInk; g_rects.push_back({x0, y0, x1, y1, c[0], c[1], c[2], c[3]}); FillBlend(x0, y0, x1 - x0, y1 - y0, c[0], c[1], c[2], c[3]); }
 void *g_surfaceTable[109], **g_surface = g_surfaceTable;
 void *Engine(const char *name, int *) { return strcmp(name, "VGUI_Surface026") ? nullptr : &g_surface; }
 using Factory = void *(*)(const char *, int *);
@@ -194,7 +201,8 @@ int main(int argc, char **argv) {
     engine.pfnAngleVectors = [](const float *, float *f, float *r, float *u) { const float x[] = {1, 0, 0}, y[] = {0, -1, 0}, z[] = {0, 0, 1}; if (f) memcpy(f, x, 12); if (r) memcpy(r, y, 12); if (u) memcpy(u, z, 12); };
     engine.pfnRandomFloat = [](float a, float b) { return a + (b - a) * rand() / RAND_MAX; }; engine.pfnRandomLong = reinterpret_cast<decltype(engine.pfnRandomLong)>(+[](int a, int b) { return a + rand() % (b - a + 1); });
     static void *api[128]; for (void *&p : api) p = reinterpret_cast<void *>(Nothing<1>);
-    engine.pTriAPI = &triangles; engine.pEfxAPI = &temporary; engine.pEventAPI = reinterpret_cast<event_api_s *>(api); engine.pDemoAPI = reinterpret_cast<demo_api_s *>(api); engine.pNetAPI = reinterpret_cast<net_api_s *>(api);
+    static void *demo[8]; for (void *&p : demo) p = reinterpret_cast<void *>(+[] { return 0; });   // no demo is playing
+    engine.pTriAPI = &triangles; engine.pEfxAPI = &temporary; engine.pEventAPI = reinterpret_cast<event_api_s *>(api); engine.pDemoAPI = reinterpret_cast<demo_api_s *>(demo); engine.pNetAPI = reinterpret_cast<net_api_s *>(api);
     engine.pfnRegisterVariable = [](char *n, char *v, int) { return Var(n, v); }; engine.pfnGetCvarPointer = [](const char *n) { return Var(n); };
     engine.pfnGetCvarFloat = [](char *n) { return Var(n)->value; }; engine.pfnGetCvarString = [](char *n) { return Var(n)->string; };
     engine.Cvar_SetValue = [](char *n, float v) { Var(n)->value = v; };
@@ -222,13 +230,14 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list);
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::SetEngine(&engine); scope::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
     // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
     FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
     g_surfaceTable[32] = reinterpret_cast<void *>(ScreenSize);   // the killfeed's places depend on both
+    g_surfaceTable[8] = reinterpret_cast<void *>(RectColour); g_surfaceTable[9] = reinterpret_cast<void *>(FillRect_);
     g_surfaceTable[82] = reinterpret_cast<void *>(BaseSize);
     SetCurrentDirectoryA(g_game.c_str());
     const Factory files = Load(g_game + "\\FileSystem_Stdio.dll"), vgui = Load(g_game + "\\vgui2.dll"), menu = Load(g_game + "\\valve\\cl_dlls\\GameUI.dll");
@@ -253,8 +262,8 @@ int main(int argc, char **argv) {
         // Sky, a wall and sand, so the picture has bright and dark places.
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
-        g_drawn = g_lines = g_letters = 0; g_said.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); hud::AfterRedraw(); killfeed::AfterRedraw();
+        g_drawn = g_lines = g_letters = 0; g_said.clear(); g_rects.clear(); windows = &quietTable;
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw();
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
         return p;
@@ -370,6 +379,35 @@ int main(int argc, char **argv) {
         smoke(grenade, 0, 400, 0, 0); Check(eachStream(purple), "and the stream");
         smoke("events/createexplo.sc", 0, 0, 0, 0); Check(eachStream(grey), "smoke of an explosion stays grey");
         g_commands.at("effects_reset")();
+    }
+
+    // The scope of a sniper rifle.
+    {
+        int &fov = *reinterpret_cast<int *>(dll + 0x121588);
+        const auto card = [&](bool yes) { *reinterpret_cast<void **>(dll + 0x13D5A8) = yes ? reinterpret_cast<void *>(+[] { return 1; }) : reinterpret_cast<void *>(+[]() -> void * { return nullptr; }); };
+        const auto normal_ = [&] { for (const char *n : scope::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto look = [&](int zoom) { Send("SetFOV", {zoom}); const Pixels p = still(); const int seen = fov; Send("SetFOV", {90}); Check(seen == zoom, "the zoom stays"); return p; };
+        set("scope_red", 255); look(90); Check(g_rects.empty(), "without a scope there are no lines"); look(55); Check(g_rects.empty(), "and none on rifles that only zoom a little"); normal_();
+        for (const bool yes : {true, false}) {
+            card(yes); normal_();
+            save("scope_game", look(40)); const std::vector<Rect> own_ = g_rects;
+            Check(own_.size() == 8, "the game draws four lines and four black boxes, " + std::to_string(own_.size()));
+            if (own_.size() != 8) continue;
+            if (yes) for (const Rect &r : own_) printf("  %d %d %d %d  %d %d %d %d\n", r.x0, r.y0, r.x1, r.y1, r.r, r.g, r.b, r.a);
+            set("scope_red", 40); set("scope_green", 255); set("scope_blue", 60); save("scope_green", look(10));
+            Check(g_rects.size() == 8 && std::equal(own_.begin() + 4, own_.end(), g_rects.begin() + 4), "the black around the scope is exactly the game's");
+            const int s = 10 * H / 480;
+            Check(g_rects[0].r == 40 && g_rects[0].g == 255 && g_rects[3].b == 60, "the lines have your colour");
+            bool gapSame = true; for (int i = 0; i < 4; i++) gapSame &= g_rects[i].x1 <= W / 2 - s || g_rects[i].x0 >= W / 2 + s || g_rects[i].y1 <= H / 2 - s || g_rects[i].y0 >= H / 2 + s;
+            Check(gapSame, "and the game's own gap"); const auto near_ = [](int p, int q) { return abs(p - q) <= 1; }; const Rect *g = g_rects.data(), *o = own_.data(); Check(near_(g[3].y1, o[0].y1) && near_(g[2].y0, o[1].y0) && near_(g[0].x1, o[2].x1) && near_(g[1].x0, o[3].x0) && near_(g[3].x0, o[0].x0) && near_(g[0].y0, o[2].y0), "within a pixel of where the game has them");
+            set("scope_thickness", 4); set("scope_outline", 1); set("scope_dot", 6); set("scope_gap", 30); set("scope_length", 50); set("scope_t", 1); set("scope_alpha", 200); save("scope_all", look(40));
+            Check(std::equal(own_.end() - 4, own_.end(), g_rects.end() - 4), "whatever you choose, the black stays"); int middle = 0; for (const Rect &r : g_rects) middle += r.x0 == W / 2 - 3 && r.x1 == W / 2 + 3 && r.y0 == H / 2 - 3 && r.y1 == H / 2 + 3 && r.a == 200; Check(middle == 1, "the dot is exactly in the middle");
+            Check(g_surface == g_surfaceTable, "the engine has its own functions back");
+        }
+        // Something else that starts like the first line.
+        normal_(); set("scope_red", 9); g_rects.clear(); scope::BeforeRedraw(&g_surface); const auto box_ = [&](int a, int b, int c, int d) { reinterpret_cast<void(__thiscall *)(void *, int, int, int, int)>(g_surface[9])(&g_surface, a, b, c, d); };
+        box_(W / 2, 0, W / 2 + 1, 100); box_(5, 5, 9, 9); box_(W / 2, 0, W / 2 + 1, 50); Check(g_rects.size() == 2, "other boxes are drawn as always"); scope::AfterRedraw(); Check(g_rects.size() == 3 && g_rects[2].y1 == 50, "and none gets lost");
+        g_typed = {"scope_color", "1", "2", "3"}; g_commands.at("scope_color")(); Check(Var("scope_green")->value == 2, "scope_color sets all three"); g_commands.at("scope_reset")(); Check(Var("scope_green")->value == 0, "scope_reset"); card(false); redraw();
     }
 
     // The killfeed: real deaths, sent to the game the way a server does.

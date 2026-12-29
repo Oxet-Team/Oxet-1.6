@@ -4,6 +4,7 @@
 #include "hud.h"
 #include "killfeed.h"
 #include "radar_map.h"
+#include "scope.h"
 #include "studio.h"
 
 #include <algorithm>
@@ -43,7 +44,39 @@ Colour Scene(float x, float y, float turned) {
 }
 
 // ---------- crosshair ----------
-void DrawCrosshair(Canvas &to, const preview::Value &value, double seconds) {
+// Top: the whole scope. Below: its middle at its real size.
+void DrawScope(Canvas &to, int screenHeight, const preview::Value &value) {
+    constexpr int kClose = 64, space = 6;
+    constexpr float kZoom = .45f;   // the scene looks closer through a scope
+    const int tall = to.height - kClose - space, below = tall + space, H = std::max(screenHeight, 1), W = H;
+    const float small = static_cast<float>(tall) / H, radius = scope::Radius(H) * small, cx = to.width / 2.f, cy = tall / 2.f;
+    const auto lines = [&](float middleX, float middleY, float scale, int top, int bottom) {
+        scope::Paint(value, W, H, [&](int x, int y, int w, int h, int r, int g, int b, int a) {
+            float x0 = middleX + (x - W / 2) * scale, y0 = middleY + (y - H / 2) * scale, x1 = x0 + w * scale, y1 = y0 + h * scale;
+            // On the small screen a thin line would nearly vanish, so there it gets a whole pixel.
+            if (x1 - x0 < 1) { x0 = floorf(x0); x1 = x0 + 1; }
+            if (y1 - y0 < 1) { y0 = floorf(y0); y1 = y0 + 1; }
+            for (int j = std::max(top, static_cast<int>(floorf(y0))); j < std::min(bottom, static_cast<int>(ceilf(y1))); j++) for (int i = std::max(0, static_cast<int>(floorf(x0))); i < std::min(to.width, static_cast<int>(ceilf(x1))); i++) {
+                const float covered = (std::min(x1, i + 1.f) - std::max(x0, static_cast<float>(i))) * (std::min(y1, j + 1.f) - std::max(y0, static_cast<float>(j)));
+                to.Put(i, j, Mix(to.Get(i, j), {float(r), float(g), float(b)}, std::clamp(covered, 0.f, 1.f) * a / 255));
+            }
+        });
+    };
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        if (y < tall) to.Put(x, y, Scene((x * 2.f - to.width) / to.width * kZoom, (y * 2.f - tall) / to.width * kZoom, 0));
+        else if (y >= below) to.Put(x, y, Scene((x * 2.f - to.width) / to.width * kZoom * .3f, ((y - below) * 2.f - kClose) / to.width * kZoom * .3f, 0));
+        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+    }
+    lines(floorf(cx), floorf(cy), small, 0, tall);
+    for (int y = 0; y < tall; y++) for (int x = 0; x < to.width; x++) {   // the black around it, over the ends of the lines
+        const float dx = x + .5f - cx, dy = y + .5f - cy;
+        to.Put(x, y, Mix(to.Get(x, y), {0, 0, 0}, std::clamp(sqrtf(dx * dx + dy * dy) - radius + .5f, 0.f, 1.f)));
+    }
+    lines(floorf(cx), below + kClose / 2.f, 1, below, below + kClose);
+}
+
+void DrawCrosshair(Canvas &to, int screenHeight, const preview::Value &value, double seconds) {
+    if (value("OxetCrosshairPart") >= .5f) { DrawScope(to, screenHeight, value); return; }
     for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++)
         to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (y * 2.f - to.height) / to.width, 0));
     crosshair::Look look;   // starts out the same as the game's own
@@ -636,7 +669,7 @@ void DrawEffects(Canvas &to, const preview::Value &value) {
 
 const std::vector<const char *> &SettingsOf(preview::Kind kind) {
     static const std::vector<const char *> all[] = {
-        {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha"},
+        [] { std::vector<const char *> n = {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha", "OxetCrosshairPart"}; n.insert(n.end(), scope::SettingNames().begin(), scope::SettingNames().end()); return n; }(),
         {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
         [] { std::vector<const char *> n = hud::SettingNames(); n.push_back("OxetHudPart"); return n; }(),
@@ -666,7 +699,7 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     out.pixels.resize(static_cast<size_t>(kWide) * kTall * 4);
     Canvas to{out.pixels.data(), std::min(width, kWide), std::min(height, kTall)};
     switch (kind) {
-    case Kind::Crosshair: DrawCrosshair(to, value, seconds); break;
+    case Kind::Crosshair: DrawCrosshair(to, screenHeight, value, seconds); break;
     case Kind::Viewmodel: DrawViewmodel(to, value, seconds); break;
     case Kind::Radar: DrawRadar(to, screenWidth, screenHeight, value, seconds); break;
     case Kind::Hud: DrawHud(to, screenWidth, screenHeight, value); break;

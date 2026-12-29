@@ -11,7 +11,7 @@ struct Setting {
     float low, high;
     const char *help;
     cvar_t *cvar;
-    static inline Setting *all[128];   // every setting that has been registered
+    static inline Setting *all[256];   // every setting that has been registered
 
     float Normal() const { return static_cast<float>(atof(standard)); }
     float Get() const {

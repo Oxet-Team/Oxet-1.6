@@ -235,6 +235,10 @@ int main() {
     g_commands.at("crosshair_reset")(); Check(hud() == game && g_vars["crosshair_style"].value == 0, "crosshair_reset gives back the game's own");
     Check(!g_clash, "no crosshair command clashes either");
 
+    g_console.clear(); g_commands.at("scope_help")();
+    for (auto &v : g_vars) if (v.first.starts_with("scope_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "scope_help lists every setting, and it is saved");
+    set("scope_gap", 3); g_boxes.clear(); redraw(1, 0); g_commands.at("scope_reset")(); Check(g_vars["scope_gap"].value == 10 && !g_clash, "without the engine's window functions nothing breaks, and scope_reset puts everything back");
+
     // The radar. How it looks is checked by radar_view.
     engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = 640; s->iHeight = 480; return 1; };
     auto radar = reinterpret_cast<void (*)(int)>(GetProcAddress(orig, "DrawRadar"));
