@@ -10,8 +10,12 @@ The first plan was too much at once. We build one small group of console command
 | Step | Commands | State |
 |---|---|---|
 | 1 | Viewmodel position: offset, size, bob, sway | Built. Loads in the game. Being tried in play |
-| 2 | Crosshair: size, gap, thickness, colour | Next, once step 1 works in the game |
+| 2 | Crosshair: style, size, gap, thickness, dot, outline, colour | Built. Not yet tried in play |
+| Extra | Your own body in first person | Built. Not yet tried in play |
+| Extra | Ray tracing | Built. Not yet tried in play |
 | 3 | Chosen after step 2 | |
+
+All commands, built and planned, are in [COMMANDS.md](COMMANDS.md).
 
 Menus, the HUD editor and the interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
 

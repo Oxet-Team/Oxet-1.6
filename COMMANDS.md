@@ -1,0 +1,161 @@
+# Oxet commands
+
+Every console command in Oxet: the ones that work now, then the ones we plan to add.
+
+Open the console and type a name and a number, for example `crosshair_size 6`. The game saves your settings by itself. They also work in config files and key binds.
+
+## Working now
+
+| Group | See its commands in the game | Put it back to normal | Off until |
+|---|---|---|---|
+| Viewmodel position | `viewmodel_help` | `viewmodel_reset` | always on |
+| Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
+| Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
+| Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
+
+### Viewmodel position
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `viewmodel_offset_x` | Right (+) or left (-) | -10 to 10 | 0 |
+| `viewmodel_offset_y` | Forward (+) or back (-) | -10 to 10 | 0 |
+| `viewmodel_offset_z` | Up (+) or down (-) | -10 to 10 | 0 |
+| `viewmodel_fov` | Size. A lower number makes it bigger. The world does not change | 54 to 120 | 90 |
+| `viewmodel_bob` | Movement when walking. 0 is still | 0 to 2 | 1 |
+| `viewmodel_sway` | How far it trails when you turn. 0 is off | 0 to 2 | 0 |
+
+`viewmodel_bob` scales the game's own `cl_bob`, so it also changes the small camera movement that goes with it. `viewmodel_fov` needs the game's OpenGL mode.
+
+### Custom crosshair
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `crosshair_style` | 0 is the game's own, 1 stands still, 2 spreads like the game's | 0 to 2 | 0 |
+| `crosshair_size` | Length of the lines, in pixels. 0 leaves only the dot | 0 to 100 | 5 |
+| `crosshair_gap` | Space in the middle, in pixels | 0 to 50 | 4 |
+| `crosshair_thickness` | Thickness of the lines and the dot, in pixels | 1 to 20 | 1 |
+| `crosshair_dot` | 1 adds a dot in the middle | 0 or 1 | 0 |
+| `crosshair_t` | 1 removes the top line | 0 or 1 | 0 |
+| `crosshair_outline` | Thickness of the black edge, in pixels. 0 is none | 0 to 5 | 0 |
+| `crosshair_color` | Sets the colour with three numbers: red, green, blue. For example `crosshair_color 0 255 255` | 0 to 255 each | 50 250 50 |
+| `crosshair_red` | Only the red part | 0 to 255 | 50 |
+| `crosshair_green` | Only the green part | 0 to 255 | 250 |
+| `crosshair_blue` | Only the blue part | 0 to 255 | 50 |
+| `crosshair_alpha` | 0 is invisible, 255 is solid | 0 to 255 | 255 |
+
+Your crosshair appears only where the game would draw its own. Sniper rifles still have none until you zoom in, and the scope stays the same.
+
+With `crosshair_style 2`, a gap of 4 sits where the game's own crosshair does. Higher is wider, lower is tighter.
+
+A crosshair to start with:
+
+```
+crosshair_style 1
+crosshair_size 4
+crosshair_gap 2
+crosshair_thickness 2
+crosshair_outline 1
+crosshair_color 0 255 255
+```
+
+### Your own body
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `firstperson_body` | Look down and see your torso, legs and feet | 0 or 1 | 0 |
+| `firstperson_body_back` | How far the body sits behind your eyes | 0 to 32 | 10 |
+
+It uses the player model you are wearing and needs the game's OpenGL mode.
+
+### Ray tracing
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `rt` | On or off | 0 or 1 | 0 |
+| `rt_shadows` | Sharp sun shadows | 0 to 1 | 0.8 |
+| `rt_ao` | Soft shading where walls meet | 0 to 2 | 1 |
+| `rt_reflections` | Reflections on floors, walls and water | 0 to 2 | 1 |
+| `rt_quality` | 1 is fast, 2 traces every pixel | 1 to 2 | 1 |
+
+It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows, because that could give away someone you cannot see.
+
+## Planned
+
+**None of these work yet.** They come from the features in [PLAN.md](PLAN.md). The names can still change, and the order is not decided.
+
+### Crosshair, later
+
+| Command | What it will do |
+|---|---|
+| `crosshair_share` | Prints your crosshair as a short code to send to a friend |
+| `crosshair_load` | Loads a crosshair from a code |
+
+### Viewmodel, later
+
+| Command | What it will do |
+|---|---|
+| `viewmodel_hand` | Left or right hand |
+| `viewmodel_inspect` | Look at your weapon |
+| `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
+
+### Health, armour, ammo, money and timer
+
+Each part gets the same four settings. Replace `NAME` with `health`, `armor`, `ammo`, `money` or `timer`.
+
+| Command | What it will do |
+|---|---|
+| `hud_NAME_x`, `hud_NAME_y` | Move it |
+| `hud_NAME_scale` | Make it bigger or smaller |
+| `hud_NAME_alpha` | Make it see-through |
+| `hud_NAME_color` | Red, green, blue |
+| `hud_help`, `hud_reset` | List them, put them back to normal |
+
+### Killfeed and chat
+
+| Command | What it will do |
+|---|---|
+| `killfeed_x`, `killfeed_y`, `killfeed_scale` | Move and resize it |
+| `killfeed_time` | How long each line stays |
+| `killfeed_color_ct`, `killfeed_color_t`, `killfeed_color_me` | Team colours, and a highlight for your own kills |
+| `chat_x`, `chat_y`, `chat_scale` | Move and resize it |
+| `chat_time` | How long messages stay |
+| `chat_color` | Text colour |
+
+### Radar and scoreboard
+
+| Command | What it will do |
+|---|---|
+| `radar_style` | The original or a modern look. It shows only what the normal radar already shows |
+| `radar_x`, `radar_y`, `radar_scale`, `radar_alpha` | Move, resize and fade it |
+| `scoreboard_style` | The original or a modern look |
+| `scoreboard_scale`, `scoreboard_alpha` | Resize and fade it |
+
+### Buy menu
+
+| Command | What it will do |
+|---|---|
+| `buymenu_style` | 0 is CS 1.6, 1 is CS 1.6 on the left with keyboard only, 2 is CS:GO, 3 is CS2 |
+
+### Sounds and round summary
+
+| Command | What it will do |
+|---|---|
+| `hitsound`, `hitsound_volume` | A sound when you hit someone, if the server tells your game about it |
+| `killsound`, `killsound_volume` | A sound when you get a kill |
+| `summary` | Your damage and kills after each round, using only what the server already sends |
+
+### Whole look
+
+| Command | What it will do |
+|---|---|
+| `oxet_help` | Lists every group |
+| `oxet_look` | Switches everything between the original and the modern look |
+| `oxet_save`, `oxet_load` | Save all your settings under a name, and load them again |
+| `oxet_reset` | Puts everything in Oxet back to normal |
+
+The correct picture on widescreen monitors is planned too, but it will not need a command.
+
+## Not planned
+
+- A field of view command for the world. It stays at 90. Only the viewmodel has its own.
+- Anything that gives an advantage over other players.

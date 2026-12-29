@@ -26,6 +26,22 @@ EXPORT void V_CalcRefdef(ref_params_t *p) {
     memcpy(view->curstate.origin, view->origin, 12);
     memcpy(view->latched.prevorigin, view->origin, 12);
 }
+// The HUD: some other boxes, then the crosshair exactly as the real file draws it.
+EXPORT int g_spread = 4, g_length = 5, g_night = 0;
+EXPORT int HUD_Redraw(float, int) {
+    SCREENINFO s{}; s.iSize = sizeof s; g_engine.pfnGetScreenInfo(&s);
+    const int cx = s.iWidth / 2, cy = s.iHeight / 2, gap = g_spread, len = g_length;
+    auto fill = g_night ? g_engine.pfnFillRGBABlend : g_engine.pfnFillRGBA;
+    g_engine.pfnFillRGBA(2, 2, 10, 3, 255, 160, 0, 128);                   // a health bar
+    g_engine.pfnFillRGBA(0, cy, s.iWidth, 1, 1, 1, 1, 255);               // a line right across the middle
+    g_engine.pfnFillRGBA(cx - gap - len + 1, cy, len, 1, 2, 2, 2, 255);   // the same as a first bar, but nothing follows
+    if (len) {
+        fill(cx - gap - len + 1, cy, len, 1, 50, 250, 50, 200); fill(cx + gap, cy, len, 1, 50, 250, 50, 200);
+        fill(cx, cy - gap - len + 1, 1, len, 50, 250, 50, 200); fill(cx, cy + gap, 1, len, 50, 250, 50, 200);
+    }
+    g_engine.pfnFillRGBA(2, 40, 10, 3, 255, 160, 0, 128);
+    return 1;
+}
 EXPORT int g_triangles = 0;
 EXPORT void HUD_DrawNormalTriangles() { g_triangles++; }
 EXPORT int g_third = 42;

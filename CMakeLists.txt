@@ -20,7 +20,7 @@ target_include_directories(sdk INTERFACE src)
 target_compile_definitions(sdk INTERFACE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(sdk INTERFACE /W4 /external:W0 /utf-8 /permissive-)
 
-add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/client.def)
+add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/client.def)
 target_link_libraries(client PRIVATE sdk user32)
 
 # A pretend game: a stand-in for Valve's file plus a program that calls Oxet the way the engine does.
@@ -33,6 +33,7 @@ add_library(client_orig MODULE tests/fake_original.cpp)
 target_link_libraries(client_orig PRIVATE sdk)
 add_executable(viewmodel_test tests/viewmodel_test.cpp)
 target_link_libraries(viewmodel_test PRIVATE sdk opengl32 gdi32 user32)
+target_compile_definitions(viewmodel_test PRIVATE COMMANDS_MD="${CMAKE_SOURCE_DIR}/COMMANDS.md")
 add_custom_command(TARGET viewmodel_test POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:viewmodel_test>/cl_dlls
   COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:client> $<TARGET_FILE:client_orig> $<TARGET_FILE_DIR:viewmodel_test>/cl_dlls/)

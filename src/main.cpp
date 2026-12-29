@@ -1,10 +1,11 @@
 // The functions Oxet steps into. Everything else goes straight to the original, see original.cpp.
 #include "original.h"
 #include "body.h"
+#include "crosshair.h"
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.3.0-zaki"
+#define OXET_VERSION "0.4.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -18,7 +19,8 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     viewmodel::SetEngine(engine);
     raytracing::SetEngine(engine);
     body::SetEngine(engine);
-    return original::Initialize(engine, version);
+    crosshair::SetEngine(engine);
+    return original::Initialize(crosshair::WrapEngine(engine), version);
 }
 
 extern "C" void Oxet_HUD_Init() {
@@ -27,7 +29,8 @@ extern "C" void Oxet_HUD_Init() {
     viewmodel::Register();
     raytracing::Register();
     body::Register();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help, rt_help or firstperson_help to see its commands.\n");
+    crosshair::Register();
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help, crosshair_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
