@@ -1,6 +1,7 @@
 #include "preview.h"
 #include "crosshair.h"
 #include "engine_files.h"
+#include "hud.h"
 #include "radar_map.h"
 #include "studio.h"
 
@@ -216,6 +217,19 @@ void DrawViewmodel(Canvas &to, const preview::Value &value, double seconds) {
     }
 }
 
+// A sprite file: ten numbers, its colours, then the first picture.
+bool ReadSprite(const char *name, int &width, int &height, std::vector<uint8_t> &rgb) {
+    std::vector<uint8_t> f;
+    if (!g_engine || !EngineLoader(g_engine)(name, f) || f.size() < 42 || memcmp(f.data(), "IDSP", 4)) return false;
+    const auto number = [&](size_t at) { int v = 0; if (at + 4 <= f.size()) memcpy(&v, f.data() + at, 4); return v; };
+    const size_t colours = f[40] | f[41] << 8, frame = 42 + colours * 3;
+    const int w = number(frame + 12), h = number(frame + 16);
+    if (!colours || colours > 256 || w < 1 || h < 1 || w > 512 || h > 512 || frame + 20 + static_cast<size_t>(w) * h > f.size()) return false;
+    for (int i = 0; i < w * h; i++) { const size_t c = std::min<size_t>(f[frame + 20 + i], colours - 1); rgb.insert(rgb.end(), &f[42 + c * 3], &f[42 + c * 3] + 3); }
+    width = w; height = h;
+    return true;
+}
+
 // ---------- radar ----------
 struct Radar {
     bool tried = false;
@@ -243,15 +257,7 @@ void ReadRadar() {
         g_radar.smaller.push_back(std::move(half));
         from = &g_radar.smaller.back();
     }
-    // A sprite file: ten numbers, its colours, then the first picture.
-    std::vector<uint8_t> f;
-    if (!load("sprites/radar640.spr", f) || f.size() < 42 || memcmp(f.data(), "IDSP", 4)) return;
-    const auto number = [&](size_t at) { int v = 0; if (at + 4 <= f.size()) memcpy(&v, f.data() + at, 4); return v; };
-    const size_t colours = f[40] | f[41] << 8, frame = 42 + colours * 3;
-    const int w = number(frame + 12), h = number(frame + 16);
-    if (!colours || colours > 256 || w < 1 || h < 1 || w > 512 || h > 512 || frame + 20 + static_cast<size_t>(w) * h > f.size()) return;
-    for (int i = 0; i < w * h; i++) { const size_t c = std::min<size_t>(f[frame + 20 + i], colours - 1); g_radar.sprite.insert(g_radar.sprite.end(), &f[42 + c * 3], &f[42 + c * 3] + 3); }
-    g_radar.spriteWidth = w; g_radar.spriteHeight = h;
+    ReadSprite("sprites/radar640.spr", g_radar.spriteWidth, g_radar.spriteHeight, g_radar.sprite);
 }
 
 bool Inside(const std::vector<Point> &shape, float x, float y) {
@@ -370,12 +376,134 @@ void DrawRadar(Canvas &to, int screenWidth, int screenHeight, const preview::Val
     DrawOxetRadar(to, {close + space + middle.x * small, middle.y * small}, radius * small, std::max(dot * small, .8f), value, yaw);
 }
 
-constexpr const char *kSettings[][11] = {
-    {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha"},
-    {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
-    {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
-};
-float g_drawn[11];
+// ---------- HUD ----------
+struct Sheet { bool tried = false; int width = 0, height = 0; std::vector<uint8_t> rgb; } g_numbers;   // the game's own numbers and icons
+
+// Puts parts of the HUD on the example. scale is how many of our pixels one of the screen's is, left and top where the screen starts.
+void PutQuads(Canvas &to, const std::vector<hud::Quad> &quads, float left, float top, float scale) {
+    // Copies of the picture with the numbers at a half, a quarter, ... of the size, so small ones look smooth.
+    struct Level { int w, h; std::vector<uint8_t> pixels; };
+    static const std::vector<Level> levels = [] {
+        std::vector<Level> all{{hud::Atlas::kWide, hud::Atlas::kTall, hud::GetAtlas().pixels}};
+        while (all.size() < 6) {
+            const Level &b = all.back();
+            Level s{b.w / 2, b.h / 2, {}};
+            for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w; x++) s.pixels.push_back(static_cast<uint8_t>((b.pixels[(y * 2) * b.w + x * 2] + b.pixels[(y * 2) * b.w + x * 2 + 1] + b.pixels[(y * 2 + 1) * b.w + x * 2] + b.pixels[(y * 2 + 1) * b.w + x * 2 + 1]) / 4));
+            all.push_back(std::move(s));
+        }
+        return all;
+    }();
+    for (const hud::Quad &q : quads) {
+        float x0 = left + q.x * scale, y0 = top + q.y * scale, w = q.w * scale, h = q.h * scale;
+        if (q.from.y == hud::GetAtlas().round.y || q.from.w <= 32) {   // the pieces of a plate end on whole pixels, so no lines show between them
+            const float x1 = roundf(x0 + w), y1 = roundf(y0 + h);
+            x0 = roundf(x0); y0 = roundf(y0); w = x1 - x0; h = y1 - y0;
+        }
+        if (w <= 0 || h <= 0) continue;
+        constexpr int kFine = 4;
+        const float step = std::max(q.from.w / w, q.from.h / h) / kFine;
+        size_t k = 0;
+        while (k + 1 < levels.size() && step > 1.5f * (1 << k)) k++;
+        const Level &l = levels[k];
+        const float shrink = 1.f / (1 << k);
+        for (int y = std::max(0, static_cast<int>(floorf(y0))); y < std::min(to.height, static_cast<int>(ceilf(y0 + h))); y++) for (int x = std::max(0, static_cast<int>(floorf(x0))); x < std::min(to.width, static_cast<int>(ceilf(x0 + w))); x++) {
+            int sum = 0;
+            for (int n = 0; n < kFine * kFine; n++) {
+                const float u = (x + (n % kFine + .5f) / kFine - x0) / w, v = (y + (n / kFine + .5f) / kFine - y0) / h;
+                if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+                const int s = std::clamp(static_cast<int>((q.from.x + u * q.from.w) * shrink), 0, l.w - 1), t = std::clamp(static_cast<int>((q.from.y + v * q.from.h) * shrink), 0, l.h - 1);
+                sum += l.pixels[static_cast<size_t>(t) * l.w + s];
+            }
+            if (sum && to.Shows(x, y)) to.Put(x, y, Mix(to.Get(x, y), {q.colour.r, q.colour.g, q.colour.b}, q.colour.a * sum / (255.f * kFine * kFine)));
+        }
+    }
+}
+
+// The same moment in the game's own HUD, in the places where the game puts it.
+struct Own { int x, y, w, h, s, t; };   // where on the screen, and where in its picture
+std::vector<Own> GameHud(int part, int W, int H) {
+    constexpr int kDigits[] = {0, 23, 47, 70, 95, 119, 144, 169, 192, 216};
+    std::vector<Own> out;
+    const auto digits = [&](int x, int y, const char *text) { for (; *text; text++, x += 20) if (*text != ' ') out.push_back({x, y, 20, 25, kDigits[*text - '0'], 0}); };
+    const int low = H - 37;
+    switch (part) {
+    case hud::kHealth: out.push_back({12, low, 24, 24, 48, 25}); digits(34, low, "100"); break;
+    case hud::kArmor: out.push_back({W / 5, low, 24, 24, 0, 124}); digits(W / 5 + 24, low, "100"); break;
+    case hud::kAmmo: digits(W - 164, low, "30"); digits(W - 82, low, "90"); out.push_back({W - 42, low - 3, 24, 24, 72, 72}); break;
+    case hud::kMoney: out.push_back({W - 134, H - 75, 18, 25, 192, 25}); digits(W - 96, H - 75, "3450"); break;
+    case hud::kTimer: out.push_back({W / 2 - 64, low, 24, 24, 144, 72}); digits(W / 2 - 20, low, "1"); digits(W / 2 + 8, low, "45"); break;
+    }
+    return out;
+}
+void PutGameHud(Canvas &to, const std::vector<Own> &parts, float left, float top, float scale) {
+    if (g_numbers.rgb.empty()) return;
+    for (const Own &p : parts) {
+        const float x0 = left + p.x * scale, y0 = top + p.y * scale;
+        for (int y = std::max(0, static_cast<int>(floorf(y0))); y < std::min(to.height, static_cast<int>(ceilf(y0 + p.h * scale))); y++) for (int x = std::max(0, static_cast<int>(floorf(x0))); x < std::min(to.width, static_cast<int>(ceilf(x0 + p.w * scale))); x++) {
+            constexpr int kFine = 6;
+            int sum[3]{};
+            for (int n = 0; n < kFine * kFine; n++) {
+                const float u = (x + (n % kFine + .5f) / kFine - x0) / scale, v = (y + (n / kFine + .5f) / kFine - y0) / scale;
+                const int s = p.s + static_cast<int>(u), t = p.t + static_cast<int>(v);
+                if (u < 0 || v < 0 || u >= p.w || v >= p.h || s >= g_numbers.width || t >= g_numbers.height) continue;
+                for (int c = 0; c < 3; c++) sum[c] += g_numbers.rgb[(static_cast<size_t>(t) * g_numbers.width + s) * 3 + c];
+            }
+            constexpr float k = 1.f / (kFine * kFine * 255);
+            const Colour under = to.Get(x, y);
+            to.Put(x, y, {under.r + sum[0] * k * 100, under.g + sum[1] * k * 62, under.b});   // the shade the game uses, added to what is behind it
+        }
+    }
+}
+
+// Top: your whole screen with every part in its place. Below: the part you are changing, at its real size if it fits.
+void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+    if (!g_numbers.tried) { g_numbers.tried = true; ReadSprite("sprites/640hud7.spr", g_numbers.width, g_numbers.height, g_numbers.rgb); }
+    constexpr int kClose = 64, space = 6;
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
+    const float small = std::min(to.width / W, (to.height - kClose - space) / H);
+    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        const int sx = x - left;
+        if (y < tall && sx >= 0 && sx < wide) {
+            const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
+            to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
+        }
+        else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
+        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+    }
+    const int chosen = std::clamp(static_cast<int>(value("OxetHudPart")) - 1, 0, hud::kParts - 1);
+    if (value("hud_style") < .5f) {
+        for (int i = 0; i < hud::kParts; i++) PutGameHud(to, GameHud(i, screenWidth, screenHeight), static_cast<float>(left), 0, small);
+        std::vector<Own> one = GameHud(chosen, screenWidth, screenHeight);
+        int x0 = one[0].x, x1 = one[0].x + one[0].w, y0 = one[0].y;
+        for (const Own &p : one) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x + p.w); y0 = std::min(y0, p.y); }
+        const float middle = floorf((to.width - (x1 - x0)) / 2.f);
+        PutGameHud(to, one, middle - x0, below + 20.f - y0, 1);
+        return;
+    }
+    hud::State state;
+    state.part[hud::kHealth] = {true, 100}; state.part[hud::kArmor] = {true, 100}; state.part[hud::kArmor].icon = 1;
+    state.part[hud::kAmmo] = {true, 30, 90}; state.part[hud::kMoney] = {true, 3450}; state.part[hud::kTimer] = {true, 1, 45};
+    const hud::Look look = hud::ReadLook(value);
+    PutQuads(to, hud::Compose(state, look, W, H), static_cast<float>(left), 0, small);
+    // Around the middle of a screen of the real size, so everything keeps its real size too.
+    const std::vector<hud::Quad> one = hud::Compose(state, look, W, H, chosen);
+    float x0 = W, x1 = 0, y0 = H, y1 = 0;
+    for (const hud::Quad &q : one) { x0 = std::min(x0, q.x); x1 = std::max(x1, q.x + q.w); y0 = std::min(y0, q.y); y1 = std::max(y1, q.y + q.h); }
+    const float fit = std::min({1.f, (to.width - 8) / std::max(x1 - x0, 1.f), (kClose - 8) / std::max(y1 - y0, 1.f)});
+    PutQuads(to, one, to.width / 2.f - W / 2 * fit, below + kClose / 2.f - H / 2 * fit, fit);
+}
+
+const std::vector<const char *> &SettingsOf(preview::Kind kind) {
+    static const std::vector<const char *> all[] = {
+        {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha"},
+        {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
+        {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
+        [] { std::vector<const char *> n = hud::SettingNames(); n.push_back("OxetHudPart"); return n; }(),
+    };
+    return all[static_cast<int>(kind)];
+}
+std::vector<float> g_drawn;
 int g_drawnKind = -1;
 double g_drawnAt;
 }
@@ -384,24 +512,27 @@ void preview::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
 
 void preview::Draw(Kind kind, int width, int height, int screenWidth, int screenHeight, const Value &value, double seconds, Picture &out) {
     const int k = static_cast<int>(kind);
-    float now[11]{};
-    for (int i = 0; i < 11 && kSettings[k][i]; i++) now[i] = value(kSettings[k][i]);
+    std::vector<float> now;
+    for (const char *name : SettingsOf(kind)) now.push_back(value(name));
     if (kind == Kind::Viewmodel) {
         if (g_lastMoves[0] >= 0 && (now[4] != g_lastMoves[0] || now[5] != g_lastMoves[1])) g_moveUntil = seconds + 4;
         g_lastMoves[0] = now[4]; g_lastMoves[1] = now[5];
     }
-    const bool moves = kind == Kind::Crosshair ? now[0] >= 1.5f : kind == Kind::Radar ? now[0] >= .5f : g_drawnAt < g_moveUntil;
-    const bool same = g_drawnKind == k && !out.pixels.empty() && !memcmp(now, g_drawn, sizeof now);
+    const bool moves = kind == Kind::Crosshair ? now[0] >= 1.5f : kind == Kind::Radar ? now[0] >= .5f : kind == Kind::Viewmodel && g_drawnAt < g_moveUntil;
+    const bool same = g_drawnKind == k && !out.pixels.empty() && now == g_drawn;
     if (same && (!moves || (seconds - g_drawnAt < .033 && seconds >= g_drawnAt))) return;
     out.pixels.resize(static_cast<size_t>(kWide) * kTall * 4);
     Canvas to{out.pixels.data(), std::min(width, kWide), std::min(height, kTall)};
-    if (kind == Kind::Crosshair) DrawCrosshair(to, value, seconds);
-    else if (kind == Kind::Viewmodel) DrawViewmodel(to, value, seconds);
-    else DrawRadar(to, screenWidth, screenHeight, value, seconds);
-    memcpy(g_drawn, now, sizeof now); g_drawnKind = k; g_drawnAt = seconds;
+    switch (kind) {
+    case Kind::Crosshair: DrawCrosshair(to, value, seconds); break;
+    case Kind::Viewmodel: DrawViewmodel(to, value, seconds); break;
+    case Kind::Radar: DrawRadar(to, screenWidth, screenHeight, value, seconds); break;
+    case Kind::Hud: DrawHud(to, screenWidth, screenHeight, value); break;
+    }
+    g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }
 
 void preview::Forget() {
-    g_weapon = {}; g_radar = {};
+    g_weapon = {}; g_radar = {}; g_numbers = {};
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }

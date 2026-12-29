@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace preview {
-enum class Kind { Crosshair, Viewmodel, Radar };
+enum class Kind { Crosshair, Viewmodel, Radar, Hud };
 constexpr int kWide = 512, kTall = 256;   // sizes every graphics card can take
 struct Picture { std::vector<uint8_t> pixels; };   // RGBA, kWide by kTall. The example is in its top left corner
 using Value = std::function<float(const char *setting)>;   // what the player has chosen in the tab, saved or not

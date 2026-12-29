@@ -248,6 +248,14 @@ int main() {
     for (auto &v : g_vars) if (v.first.starts_with("radar_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "radar_help lists every setting, and it is saved");
     g_commands.at("radar_reset")(); Check(g_vars["radar_style"].value == 0 && !g_clash, "radar_reset gives back the game's own, and no name clashes");
 
+    // The HUD. What it reads and how it looks is checked by hud_view, with the game's own file.
+    Check(f.pHudRedrawFunc == reinterpret_cast<HUD_REDRAW_FUNC>(GetProcAddress(oxet, "HUD_Redraw")) && redraw(1, 0) == 1, "drawing the HUD still gives the original's answer");
+    set("hud_style", 1); g_boxes.clear(); redraw(1, 0); const size_t drawn = g_boxes.size(); set("hud_style", 0); g_boxes.clear(); redraw(1, 0);
+    Check(drawn == g_boxes.size(), "without the game's list of pictures, hud_style 1 changes nothing");
+    g_console.clear(); g_commands.at("hud_help")();
+    for (auto &v : g_vars) if (v.first.starts_with("hud_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "hud_help lists every setting, and it is saved");
+    set("hud_ammo_x", 3); g_commands.at("hud_reset")(); Check(g_vars["hud_ammo_x"].value == 100 && !g_clash, "hud_reset puts everything back, and no name clashes");
+
     // Everything Oxet adds has to be written down.
     std::string manual;
     if (FILE *file = fopen(COMMANDS_MD, "rb")) { char part[4096]; for (size_t n; (n = fread(part, 1, sizeof part, file)) > 0;) manual.append(part, n); fclose(file); }

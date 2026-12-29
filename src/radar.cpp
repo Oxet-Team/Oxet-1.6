@@ -1,12 +1,14 @@
 #include "radar.h"
 #include "engine_files.h"
+#include "gl_2d.h"
 #include "radar_map.h"
 #include "setting.h"
 
-#include <GL/gl.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+
+using gl2d::gl;
 
 namespace {
 const cl_enginefunc_t *g_engine;
@@ -99,42 +101,15 @@ int HookUserMsg(char *name, pfnUserMsgHook hook) {
 }
 
 // ---------- drawing ----------
-// Called through pointers, so Oxet still loads when the game runs without OpenGL.
-#define OLD_FUNCTIONS(X) X(glGetError) X(glGetIntegerv) X(glGetFloatv) X(glGenTextures) X(glDeleteTextures) X(glBindTexture) X(glTexParameteri) X(glTexImage2D) \
-    X(glPushAttrib) X(glPopAttrib) X(glPushClientAttrib) X(glPopClientAttrib) X(glPixelStorei) X(glDisable) X(glEnable) X(glBlendFunc) X(glTexEnvi) X(glColorMask) \
-    X(glPolygonMode) X(glShadeModel) X(glMatrixMode) X(glLoadIdentity) X(glLoadMatrixf) X(glOrtho) X(glBegin) X(glEnd) X(glVertex2f) X(glTexCoord2f) X(glColor4f)
-struct {
-#define X(name) decltype(&::name) name;
-    OLD_FUNCTIONS(X)
-#undef X
-} gl;
-void(APIENTRY *g_unit)(GLenum);
-void(APIENTRY *g_program)(GLuint);
-
 HGLRC g_context;
 GLuint g_texture;
 std::string g_level;
 radar::Picture g_picture;   // without its pixels once the graphics card has them
 
 bool HaveGl() {
-    HMODULE dll = GetModuleHandleW(L"opengl32.dll");
-    if (!dll) return false;
-    static const auto current = reinterpret_cast<HGLRC(WINAPI *)()>(GetProcAddress(dll, "wglGetCurrentContext"));
-    static const auto ask = reinterpret_cast<PROC(WINAPI *)(LPCSTR)>(GetProcAddress(dll, "wglGetProcAddress"));
-    const HGLRC context = current && ask ? current() : nullptr;
-    if (!context) return false;
-    if (context == g_context) return true;
-    bool ok = true;
-#define X(name) ok = (gl.name = reinterpret_cast<decltype(&::name)>(GetProcAddress(dll, #name))) != nullptr && ok;
-    OLD_FUNCTIONS(X)
-#undef X
-    if (!ok) return false;
-    g_unit = reinterpret_cast<decltype(g_unit)>(ask("glActiveTexture"));
-    g_program = reinterpret_cast<decltype(g_program)>(ask("glUseProgram"));
-    g_context = context;   // a new one has none of our pictures in it
-    g_texture = 0;
-    g_level.clear();
-    return true;
+    const HGLRC context = gl2d::Context();
+    if (context && context != g_context) { g_context = context; g_texture = 0; g_level.clear(); }   // a new one has none of our pictures in it
+    return context != nullptr;
 }
 
 void LoadPicture(const std::string &level) {
@@ -149,16 +124,8 @@ void LoadPicture(const std::string &level) {
     GLint most = 0;   // only very old cards stop below 4096
     gl.glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
     if (g_picture.width > most || g_picture.height > most) { g_picture.pixels = {}; return; }
-    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    for (GLenum what : {GL_UNPACK_ROW_LENGTH, GL_UNPACK_SKIP_ROWS, GL_UNPACK_SKIP_PIXELS}) gl.glPixelStorei(what, 0);
     gl.glGenTextures(1, &g_texture);
-    gl.glBindTexture(GL_TEXTURE_2D, g_texture);
-    constexpr GLenum kMakeSmaller = 0x8191, kClampEdge = 0x812F;
-    gl.glTexParameteri(GL_TEXTURE_2D, kMakeSmaller, GL_TRUE);   // the card makes the smaller copies itself
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, kClampEdge);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, kClampEdge);
+    gl2d::SmoothTexture(g_texture);
     // An empty edge, so nothing smears outside the picture.
     const int w = g_picture.width, h = g_picture.height;
     for (int x = 0; x < w; x++) for (int y : {0, h - 1}) memset(&g_picture.pixels[(static_cast<size_t>(y) * w + x) * 4], 0, 4);
@@ -296,36 +263,9 @@ bool DrawRadar() {
     const char *level = g_engine->pfnGetLevelName();
     if (!level || !*level || !g_engine->pfnGetScreenInfo(&screen) || screen.iHeight < 100 || !HaveGl()) return false;
 
-    // Remember everything we touch, so the game never notices.
-    GLint mode, program = 0;
-    float projection[16], view[16];
-    gl.glGetIntegerv(GL_MATRIX_MODE, &mode);
-    gl.glGetFloatv(GL_PROJECTION_MATRIX, projection);
-    gl.glGetFloatv(GL_MODELVIEW_MATRIX, view);
-    gl.glPushAttrib(GL_ALL_ATTRIB_BITS);
-    gl.glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
-    if (g_program) { gl.glGetIntegerv(0x8B8D, &program); if (program) g_program(0); }
-    if (g_unit) { g_unit(0x84C1); gl.glDisable(GL_TEXTURE_2D); g_unit(0x84C0); }
-    for (GLenum what : {GLenum(GL_DEPTH_TEST), GLenum(GL_CULL_FACE), GLenum(GL_ALPHA_TEST), GLenum(GL_STENCIL_TEST), GLenum(GL_SCISSOR_TEST), GLenum(GL_FOG), GLenum(GL_LIGHTING), GLenum(GL_TEXTURE_1D)}) gl.glDisable(what);
-    gl.glEnable(GL_BLEND);
-    gl.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    gl.glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
-    gl.glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-    gl.glShadeModel(GL_SMOOTH);
-    gl.glMatrixMode(GL_PROJECTION); gl.glLoadIdentity(); gl.glOrtho(0, screen.iWidth, screen.iHeight, 0, -1, 1);
-    gl.glMatrixMode(GL_MODELVIEW); gl.glLoadIdentity();
-
+    const gl2d::Screen drawing(screen.iWidth, screen.iHeight);
     if (g_level != level) LoadPicture(level);
     DrawEverything(screen);
-
-    gl.glMatrixMode(GL_PROJECTION); gl.glLoadMatrixf(projection);
-    gl.glMatrixMode(GL_MODELVIEW); gl.glLoadMatrixf(view);
-    gl.glMatrixMode(mode);
-    if (program) g_program(program);
-    gl.glPopClientAttrib();
-    gl.glPopAttrib();
-    for (int i = 0; i < 20 && gl.glGetError() != GL_NO_ERROR; i++) {}
     return true;
 }
 

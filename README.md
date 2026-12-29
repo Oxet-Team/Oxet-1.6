@@ -2,11 +2,11 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.7.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.8.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
-Open Options and choose the **Oxet** tab. It has four parts: Video (ray tracing and your own body), Crosshair, Viewmodel and Radar. Crosshair, Viewmodel and Radar have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+Open Options and choose the **Oxet** tab. It has five parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar and HUD. All except Video have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
 
 The same settings are console commands:
 
@@ -15,6 +15,7 @@ The same settings are console commands:
 | Viewmodel position | `viewmodel_help` |
 | Custom crosshair | `crosshair_style 1`, then `crosshair_help` |
 | Map radar | `radar_style 1`, then `radar_help` |
+| Your own HUD | `hud_style 1`, then `hud_help` |
 | Your own body in first person | `firstperson_body 1`, then look down |
 | Ray tracing | `rt 1`, then `rt_help` |
 
@@ -23,13 +24,14 @@ The same settings are console commands:
 ## How it works
 
 - **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
-- **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair example uses the same code as the real one.
+- **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair and HUD examples use the same code as the real ones.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
+- **Your own HUD:** the game draws health, armor, ammo, money and the timer as small number pictures. Oxet reads the numbers off those pictures as they are drawn, leaves them out, and draws its own. So it knows nothing the game would not show, and what the game hides stays hidden.
 - **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.
 - **Ray tracing:** it reads the map file and, for each pixel, sends rays through the map on the graphics card. Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.
 
-`rt_view`, `radar_view`, `radar_map_view` and `body_view` draw a real map or player model outside the game and save pictures. `options_view` does the same with the game's real Options window, and presses its controls. The comment at the top of each file in `tests` says how to run it.
+`rt_view`, `radar_view`, `radar_map_view` and `body_view` draw a real map or player model outside the game and save pictures. `options_view` does the same with the game's real Options window, and presses its controls. `hud_view` runs the game's own client file and checks every number the HUD shows. The comment at the top of each file in `tests` says how to run it.
 
 ## VAC
 

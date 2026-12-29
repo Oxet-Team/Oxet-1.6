@@ -14,11 +14,12 @@ The first plan was too much at once. We build one small group of console command
 | 3 | Map radar: size, place, zoom, turning, shape | Built. Not yet tried in play |
 | Extra | Your own body in first person | Built. Not yet tried in play |
 | Extra | Ray tracing | Built. Not yet tried in play |
+| Extra | Your own HUD: health, armor, ammo, money and timer | Built. Not yet tried in play |
 | 4 | Chosen after step 3 | |
 
 All commands, built and planned, are in [COMMANDS.md](COMMANDS.md).
 
-Settings are also in an Oxet tab in the game's Options window. The HUD editor and Oxet's own interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
+Settings are also in an Oxet tab in the game's Options window. An editor for dragging HUD parts around and Oxet's own interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
 
 ## 1. What we are making
 

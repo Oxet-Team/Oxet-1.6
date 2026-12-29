@@ -80,19 +80,7 @@ void ResetSettings() {
     g_engine->pfnConsolePrint("Crosshair back to the game's own.\n");
 }
 
-void SetColour() {
-    float value[3];
-    bool ok = g_engine->Cmd_Argc() == 4;
-    for (int i = 0; ok && i < 3; i++) {
-        const char *text = g_engine->Cmd_Argv(i + 1);
-        char *end;
-        value[i] = strtof(text, &end);
-        ok = end != text && !*end && value[i] >= 0 && value[i] <= 255;
-    }
-    if (!ok) { g_engine->pfnConsolePrint("Type three numbers from 0 to 255: red, green, blue. For example: crosshair_color 0 255 255\n"); return; }
-    Setting *const parts[] = {&red, &green, &blue};
-    for (int i = 0; i < 3; i++) g_engine->Cvar_SetValue(const_cast<char *>(parts[i]->name), value[i]);
-}
+void ColourCommand() { SetColour(g_engine, "crosshair_color", red, green, blue); }
 }
 
 void crosshair::Paint(const Look &look, int centreX, int centreY, int gameGap, const Fill &fill) {
@@ -130,7 +118,7 @@ void crosshair::Register() {
     for (Setting *s : kAll) s->Register(g_engine);
     g_engine->pfnAddCommand(const_cast<char *>("crosshair_help"), ShowSettings);
     g_engine->pfnAddCommand(const_cast<char *>("crosshair_reset"), ResetSettings);
-    g_engine->pfnAddCommand(const_cast<char *>("crosshair_color"), SetColour);
+    g_engine->pfnAddCommand(const_cast<char *>("crosshair_color"), ColourCommand);
 }
 
 cl_enginefunc_t *crosshair::WrapEngine(cl_enginefunc_t *engine) {

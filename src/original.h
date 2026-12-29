@@ -8,6 +8,7 @@ extern "C" void __cdecl LoadOriginal();   // safe to call as often as you like
 using FFn = void (*)(void *);
 using InitializeFn = int (*)(cl_enginefunc_t *, int);
 using HudInitFn = void (*)();
+using RedrawFn = int (*)(float, int);
 using CalcRefdefFn = void (*)(ref_params_t *);
 using StudioEventFn = void (*)(const mstudioevent_s *, const cl_entity_t *);
 using StudioInterfaceFn = int (*)(int, r_studio_interface_t **, engine_studio_api_t *);
@@ -15,6 +16,7 @@ using StudioInterfaceFn = int (*)(int, r_studio_interface_t **, engine_studio_ap
 extern FFn F;
 extern InitializeFn Initialize;
 extern HudInitFn HudInit;
+extern RedrawFn Redraw;
 extern CalcRefdefFn CalcRefdef;
 extern StudioEventFn StudioEvent;
 extern StudioInterfaceFn StudioInterface;

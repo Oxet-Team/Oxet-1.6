@@ -2,12 +2,13 @@
 #include "original.h"
 #include "body.h"
 #include "crosshair.h"
+#include "hud.h"
 #include "options_tab.h"
 #include "radar.h"
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.7.0"
+#define OXET_VERSION "0.8.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -23,9 +24,11 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     body::SetEngine(engine);
     crosshair::SetEngine(engine);
     radar::SetEngine(engine);
+    hud::SetEngine(engine);
     options_tab::SetEngine(engine);
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
     radar::WrapEngine(list);
+    hud::WrapEngine(list);
     return original::Initialize(list, version);
 }
 
@@ -37,14 +40,23 @@ extern "C" void Oxet_HUD_Init() {
     body::Register();
     crosshair::Register();
     radar::Register();
+    hud::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, radar_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, radar_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
     viewmodel::CalcRefdef(params);
     body::CalcRefdef(params);
     radar::CalcRefdef(params);
+}
+
+extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
+    original::LoadOriginal();
+    hud::BeforeRedraw();
+    const int answer = original::Redraw ? original::Redraw(time, intermission) : 0;
+    hud::AfterRedraw();
+    return answer;
 }
 
 extern "C" void Oxet_HUD_Shutdown() {
@@ -86,6 +98,7 @@ extern "C" void Oxet_F(void *list) {
     auto *f = static_cast<cldll_func_t *>(list);
     f->pInitFunc = Oxet_Initialize;
     f->pHudInitFunc = Oxet_HUD_Init;
+    f->pHudRedrawFunc = Oxet_HUD_Redraw;
     f->pCalcRefdef = Oxet_V_CalcRefdef;
     f->pDrawNormalTriangles = Oxet_HUD_DrawNormalTriangles;
     f->pCreateEntities = Oxet_HUD_CreateEntities;

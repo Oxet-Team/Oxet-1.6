@@ -51,9 +51,11 @@ struct Control {
     Kind kind;
     const char *setting, *text;
     int decimals;
-    const char *choices[3];   // for a list: 0, 1, 2, ...
+    const char *choices[6];   // for a list: 0, 1, 2, ...
     int first;                // the number of the first choice
+    int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the kWhichPart list
 };
+constexpr const char *kWhichPart = "OxetHudPart";   // a list that only changes what the tab shows. It is not a setting
 // Where things go in each part, in the menu's pixels. An example is a picture of what your choices look like.
 struct Section {
     const char *name;
@@ -67,6 +69,7 @@ const Section kSections[] = {
     {"Crosshair", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Crosshair, 326, 12, 196, 196},
     {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
+    {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
 };
 const Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
@@ -104,6 +107,50 @@ const Control kControls[] = {
     {3, 0, Kind::Slider, "radar_y", "Place, top to bottom"},
     {3, 1, Kind::Check, "radar_rotate", "Turns with you"},
     {3, 1, Kind::Check, "radar_round", "Round"},
+
+    {4, 0, Kind::List, "hud_style", "HUD", 0, {"The game's own", "Oxet"}},
+    {4, 0, Kind::List, kWhichPart, "Change", 0, {"Every part", "Health", "Armor", "Ammo", "Money", "Timer"}},
+    {4, 0, Kind::Slider, "hud_scale", "Size", 1, {}, 0, 1},
+    {4, 0, Kind::Slider, "hud_background", "Background", 0, {}, 0, 1},
+    {4, 1, Kind::Check, "hud_same_color", "Same color for all", 0, {}, 0, 1},
+    {4, 1, Kind::Slider, "hud_red", "Red", 0, {}, 0, 1},
+    {4, 1, Kind::Slider, "hud_green", "Green", 0, {}, 0, 1},
+    {4, 1, Kind::Slider, "hud_blue", "Blue", 0, {}, 0, 1},
+    {4, 0, Kind::Slider, "hud_health_x", "Place, left to right", 0, {}, 0, 2},
+    {4, 0, Kind::Slider, "hud_health_y", "Place, top to bottom", 0, {}, 0, 2},
+    {4, 0, Kind::Slider, "hud_health_scale", "Size", 1, {}, 0, 2},
+    {4, 0, Kind::Slider, "hud_health_alpha", "Opacity", 0, {}, 0, 2},
+    {4, 1, Kind::Slider, "hud_health_red", "Red", 0, {}, 0, 2},
+    {4, 1, Kind::Slider, "hud_health_green", "Green", 0, {}, 0, 2},
+    {4, 1, Kind::Slider, "hud_health_blue", "Blue", 0, {}, 0, 2},
+    {4, 0, Kind::Slider, "hud_armor_x", "Place, left to right", 0, {}, 0, 3},
+    {4, 0, Kind::Slider, "hud_armor_y", "Place, top to bottom", 0, {}, 0, 3},
+    {4, 0, Kind::Slider, "hud_armor_scale", "Size", 1, {}, 0, 3},
+    {4, 0, Kind::Slider, "hud_armor_alpha", "Opacity", 0, {}, 0, 3},
+    {4, 1, Kind::Slider, "hud_armor_red", "Red", 0, {}, 0, 3},
+    {4, 1, Kind::Slider, "hud_armor_green", "Green", 0, {}, 0, 3},
+    {4, 1, Kind::Slider, "hud_armor_blue", "Blue", 0, {}, 0, 3},
+    {4, 0, Kind::Slider, "hud_ammo_x", "Place, left to right", 0, {}, 0, 4},
+    {4, 0, Kind::Slider, "hud_ammo_y", "Place, top to bottom", 0, {}, 0, 4},
+    {4, 0, Kind::Slider, "hud_ammo_scale", "Size", 1, {}, 0, 4},
+    {4, 0, Kind::Slider, "hud_ammo_alpha", "Opacity", 0, {}, 0, 4},
+    {4, 1, Kind::Slider, "hud_ammo_red", "Red", 0, {}, 0, 4},
+    {4, 1, Kind::Slider, "hud_ammo_green", "Green", 0, {}, 0, 4},
+    {4, 1, Kind::Slider, "hud_ammo_blue", "Blue", 0, {}, 0, 4},
+    {4, 0, Kind::Slider, "hud_money_x", "Place, left to right", 0, {}, 0, 5},
+    {4, 0, Kind::Slider, "hud_money_y", "Place, top to bottom", 0, {}, 0, 5},
+    {4, 0, Kind::Slider, "hud_money_scale", "Size", 1, {}, 0, 5},
+    {4, 0, Kind::Slider, "hud_money_alpha", "Opacity", 0, {}, 0, 5},
+    {4, 1, Kind::Slider, "hud_money_red", "Red", 0, {}, 0, 5},
+    {4, 1, Kind::Slider, "hud_money_green", "Green", 0, {}, 0, 5},
+    {4, 1, Kind::Slider, "hud_money_blue", "Blue", 0, {}, 0, 5},
+    {4, 0, Kind::Slider, "hud_timer_x", "Place, left to right", 0, {}, 0, 6},
+    {4, 0, Kind::Slider, "hud_timer_y", "Place, top to bottom", 0, {}, 0, 6},
+    {4, 0, Kind::Slider, "hud_timer_scale", "Size", 1, {}, 0, 6},
+    {4, 0, Kind::Slider, "hud_timer_alpha", "Opacity", 0, {}, 0, 6},
+    {4, 1, Kind::Slider, "hud_timer_red", "Red", 0, {}, 0, 6},
+    {4, 1, Kind::Slider, "hud_timer_green", "Green", 0, {}, 0, 6},
+    {4, 1, Kind::Slider, "hud_timer_blue", "Blue", 0, {}, 0, 6},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -130,14 +177,27 @@ void WriteLabels() {
 
 // What the player has chosen for a setting, saved or not.
 float Chosen(const char *name) {
-    const Setting *s = Setting::Find(name);
     for (int i = 0; i < kCount; i++) {
         if (!g_controls[i] || strcmp(kControls[i].setting, name)) continue;
         if (kControls[i].kind == Kind::Slider) return Rounded(i);
         if (kControls[i].kind == Kind::Check) return Virtual<bool>(kCheckValue, g_controls[i]) ? 1.f : 0.f;
         return static_cast<float>(At<int>(g_controls[i], kListChosen) + kControls[i].first);
     }
+    const Setting *s = Setting::Find(name);
     return s ? s->Get() : 0;
+}
+
+// Only the HUD part being changed shows its sliders, and its colours only when it has its own.
+void ShowGroups() {
+    const int chosen = static_cast<int>(Chosen(kWhichPart)) + 1;
+    const bool same = Chosen("hud_same_color") >= .5f;
+    for (int i = 0; i < kCount; i++) {
+        const Control &c = kControls[i];
+        if (!c.group) continue;
+        const bool show = c.group == chosen && !(same && c.group > 1 && c.column == 1);
+        if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
+        if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
+    }
 }
 
 void WriteCaptions() {
@@ -147,12 +207,13 @@ void WriteCaptions() {
         if (s == 1) text = Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
+        if (s == 4) text = Chosen("hud_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
         Virtual(kSetText, g_captions[s], text);
     }
 }
 
 bool Changed(int i) {
-    if (!g_controls[i]) return false;
+    if (!g_controls[i] || kControls[i].setting == kWhichPart) return false;
     const DWORD ask[] = {kSliderChanged, kCheckChanged, kListChanged};
     return Call<bool>(ask[static_cast<int>(kControls[i].kind)], g_controls[i]);
 }
@@ -169,6 +230,7 @@ void Load() {
     }
     WriteLabels();
     WriteCaptions();
+    ShowGroups();
 }
 
 void Save() {
@@ -193,6 +255,7 @@ void __fastcall OnMessage(Panel self, void *, Panel message, unsigned from) {
     if (g_page && name && !_stricmp(name, "ControlModified")) {
         WriteLabels();
         WriteCaptions();
+        ShowGroups();
         bool any = false;
         for (int i = 0; i < kCount; i++) any |= Changed(i);
         void *memory = any ? reinterpret_cast<void *(__cdecl *)(size_t)>(g_menu + kNewMessage)(0x18) : nullptr;
@@ -265,19 +328,20 @@ void AddTab(Panel dialog) {
         const Section &part = kSections[s];
         g_sections[s] = MakePage(sheet, part.name, g_inner);
         if (!g_sections[s]) continue;
-        int down[2] = {part.top[0], part.top[1]};
+        int down[2][8];   // for each group, because they take each other's place
+        for (int i = 0; i < 16; i++) down[i / 8][i % 8] = part.top[i / 8];
         const int kWidth = part.width;
         for (int i = 0; i < kCount; i++) {
             const Control &c = kControls[i];
             const Setting *setting = Setting::Find(c.setting);
-            if (c.section != s || !setting) continue;
+            if (c.section != s || (!setting && c.setting != kWhichPart)) continue;
             const Panel parent = g_sections[s];
             const int left = part.left[c.column];
-            int &top = down[c.column];
+            const int top = down[c.column][c.group];
+            for (int g = 0; g < 8; g++) if (!c.group || g == c.group) down[c.column][g] += c.kind == Kind::Check ? 28 : part.step;
             if (c.kind == Kind::Check) {
                 g_controls[i] = Make(kCheck, 0x134, parent, c.setting, c.text, c.setting);
                 if (g_controls[i]) Call(kSetBounds, g_controls[i], left, top, kWidth, 24);
-                top += 28;
                 continue;
             }
             g_labels[i] = Make(kLabel, 0xBC, parent, "", c.text);
@@ -292,10 +356,10 @@ void AddTab(Panel dialog) {
                 g_controls[i] = Make(kList, 0x170, parent, c.setting);
                 if (g_controls[i]) {
                     for (const char *choice : c.choices) if (choice) Virtual(kListAdd, g_controls[i], choice, "");
+                    if (!setting) Call(kListStart, g_controls[i], 0);
                     Call(kSetBounds, g_controls[i], left, top + 19, kWidth - 16, 22);
                 }
             }
-            top += part.step;
         }
         if (part.hasExample) {
             const int tall = part.h ? part.h : std::min(preview::kTall - 20, part.w * std::max(screenHeight, 1) / std::max(screenWidth, 1));

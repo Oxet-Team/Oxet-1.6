@@ -24,7 +24,7 @@ EXPORTS
   HUD_PlayerMoveTexture = Forward_HUD_PlayerMoveTexture
   HUD_PostRunCmd = Forward_HUD_PostRunCmd
   HUD_ProcessPlayerState = Forward_HUD_ProcessPlayerState
-  HUD_Redraw = Forward_HUD_Redraw
+  HUD_Redraw = Oxet_HUD_Redraw
   HUD_Reset = Forward_HUD_Reset
   HUD_Shutdown = Oxet_HUD_Shutdown
   HUD_TempEntUpdate = Forward_HUD_TempEntUpdate

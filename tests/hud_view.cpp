@@ -1,0 +1,273 @@
+// Runs Valve's own client file with a stand-in engine, lets Oxet's HUD read what it draws, checks every number and saves pictures.
+//   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
+// It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
+#include "hud.h"
+#include "gl_2d.h"
+#include "FileSystem.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <utility>
+
+namespace {
+std::string g_game;
+int W = 1920, H = 1080, g_failed, g_checks;
+void Check(bool ok, const std::string &what) { g_checks++; if (!ok) { g_failed++; printf("FAILED  %s\n", what.c_str()); } }
+std::map<std::string, cvar_t> g_vars;
+std::map<std::string, void (*)()> g_commands;
+std::map<std::string, pfnUserMsgHook> g_hooks;
+std::vector<std::string> g_typed;
+char g_nothing[65536];
+float g_now = 100;
+cl_entity_t g_entities[33];
+cvar_t *Var(const char *name, const char *value = "0") {
+    const auto [it, made] = g_vars.try_emplace(name);
+    if (made) { it->second.name = _strdup(name); it->second.string = _strdup(value); it->second.value = static_cast<float>(atof(value)); }
+    return &it->second;
+}
+
+// ---------- the engine's pictures ----------
+struct Picture { std::string name; int width = 256, height = 256; GLuint texture = 0; };
+std::vector<Picture> g_pictures(1);
+struct { int sprite, r, g, b; } g_ink;
+int g_drawn, g_lines, g_letters;   // what reached the engine
+HSPRITE LoadSprite(const char *name) {
+    for (size_t i = 1; i < g_pictures.size(); i++) if (g_pictures[i].name == name) return static_cast<HSPRITE>(i);
+    Picture p; p.name = name;
+    std::ifstream file(g_game + "/cstrike/" + name, std::ios::binary);
+    std::vector<uint8_t> f((std::istreambuf_iterator<char>(file)), {});
+    if (f.size() > 42) {
+        const size_t colours = f[40] | f[41] << 8, frame = 42 + colours * 3;
+        memcpy(&p.width, &f[frame + 12], 4); memcpy(&p.height, &f[frame + 16], 4);
+        std::vector<uint8_t> rgb;
+        for (int i = 0; i < p.width * p.height; i++) { const auto *c = &f[42 + f[frame + 20 + i] * 3]; rgb.insert(rgb.end(), c, c + 3); }
+        glGenTextures(1, &p.texture); glBindTexture(GL_TEXTURE_2D, p.texture); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, p.width, p.height, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+    }
+    g_pictures.push_back(p);
+    return static_cast<HSPRITE>(g_pictures.size()) - 1;
+}
+void Box(int x, int y, int w, int h) { glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h); }
+void DrawSprite(int, int x, int y, const rect_s *r) {
+    const Picture &p = g_pictures[g_ink.sprite];
+    if (r && p.name.find("hud") != std::string::npos) g_drawn++;
+    if (!p.texture || !r) return;
+    const float u0 = float(r->left) / p.width, v0 = float(r->top) / p.height, u1 = float(r->right) / p.width, v1 = float(r->bottom) / p.height;
+    const int w = r->right - r->left, h = r->bottom - r->top;
+    glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, p.texture); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE);
+    glColor3ub(GLubyte(g_ink.r), GLubyte(g_ink.g), GLubyte(g_ink.b)); glBegin(GL_QUADS);
+    glTexCoord2f(u0, v0); glVertex2i(x, y); glTexCoord2f(u1, v0); glVertex2i(x + w, y); glTexCoord2f(u1, v1); glVertex2i(x + w, y + h); glTexCoord2f(u0, v1); glVertex2i(x, y + h);
+    glEnd(); glDisable(GL_TEXTURE_2D); glDisable(GL_BLEND);
+}
+void Fill(int x, int y, int w, int h, int r, int g, int b, int a) {
+    if (w < 4 && y > H * 3 / 4) g_lines++;
+    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); glColor4ub(GLubyte(r), GLubyte(g), GLubyte(b), GLubyte(a)); glBegin(GL_QUADS); Box(x, y, w, h); glEnd(); glDisable(GL_BLEND);
+}
+client_sprite_t *List(char *path, int *count) {
+    std::ifstream f(g_game + "/cstrike/" + path);
+    std::vector<client_sprite_t> out;
+    for (std::string line; std::getline(f, line);) {
+        std::istringstream s(line.substr(0, line.find("//")));
+        std::string name, sprite; int size, l, t, w, h;
+        if (!(s >> name >> size >> sprite >> l >> t >> w >> h)) continue;
+        client_sprite_t p{}; strcpy(p.szName, name.c_str()); strcpy(p.szSprite, sprite.c_str()); p.iRes = size; p.rc = {l, l + w, t, t + h};
+        out.push_back(p);
+    }
+    *count = static_cast<int>(out.size());
+    if (out.empty()) return nullptr;
+    auto *copy = static_cast<client_sprite_t *>(malloc(out.size() * sizeof(client_sprite_t)));
+    memcpy(copy, out.data(), out.size() * sizeof(client_sprite_t));
+    return copy;
+}
+
+// ---------- everything else the file asks for ----------
+template <int N> void *Nothing() { return g_nothing; }
+template <int Slot, class... A> int __fastcall Quiet(void *, void *, A...) { return 0; }
+template <int Slot, size_t... N> void *Pick(int count, std::index_sequence<N...>) {
+    void *all[] = {[]<size_t... M>(std::index_sequence<M...>) { return reinterpret_cast<void *>(&Quiet<Slot, decltype((void)M, 0)...>); }(std::make_index_sequence<N>{})...};
+    return all[count];
+}
+template <size_t... S> void FillTable(void **table, const char *counts, std::index_sequence<S...>) { ((table[S] = Pick<static_cast<int>(S)>(counts[S] - '0', std::make_index_sequence<10>{})), ...); }
+void *g_surfaceTable[109], **g_surface = g_surfaceTable;
+void *Engine(const char *name, int *) { return strcmp(name, "VGUI_Surface026") ? nullptr : &g_surface; }
+using Factory = void *(*)(const char *, int *);
+Factory Load(const std::string &path) {
+    HMODULE m = LoadLibraryExA(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!m) { printf("%s did not load, error %lu\n", path.c_str(), GetLastError()); exit(1); }
+    return reinterpret_cast<Factory>(GetProcAddress(m, "CreateInterface"));
+}
+LONG WINAPI Crashed(EXCEPTION_POINTERS *e) {
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    printf("CRASHED at client_orig.dll + %lX\n", e->ContextRecord->Eip - reinterpret_cast<DWORD>(GetModuleHandleA("client_orig.dll"))); fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), 3);
+    return 0;
+}
+void Send(const char *name, const std::vector<int> &bytes) {
+    std::vector<uint8_t> d;
+    for (int b : bytes) d.push_back(static_cast<uint8_t>(b));
+    if (g_hooks.count(name)) g_hooks[name](name, static_cast<int>(d.size()), d.data()); else Check(false, std::string("the game listens to ") + name);
+}
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) { puts("hud_view <Half-Life folder> <output name> [width height] [setting=value ...]"); return 2; }
+    AddVectoredExceptionHandler(1, Crashed);
+    g_game = argv[1]; const std::string out = argv[2];
+    int next = 3;
+    if (argc > 4 && isdigit(static_cast<unsigned char>(*argv[3]))) { W = atoi(argv[3]); H = atoi(argv[4]); next = 5; }
+
+    HWND window = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, W, H, nullptr, nullptr, nullptr, nullptr);
+    HDC dc = GetDC(window);
+    PIXELFORMATDESCRIPTOR pf{sizeof pf, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 24};
+    SetPixelFormat(dc, ChoosePixelFormat(dc, &pf), &pf);
+    wglMakeCurrent(dc, wglCreateContext(dc));
+    const auto gen = reinterpret_cast<void(APIENTRY *)(GLsizei, GLuint *)>(wglGetProcAddress("glGenFramebuffers")); const auto bind = reinterpret_cast<void(APIENTRY *)(GLenum, GLuint)>(wglGetProcAddress("glBindFramebuffer"));
+    const auto genR = reinterpret_cast<void(APIENTRY *)(GLsizei, GLuint *)>(wglGetProcAddress("glGenRenderbuffers")); const auto bindR = reinterpret_cast<void(APIENTRY *)(GLenum, GLuint)>(wglGetProcAddress("glBindRenderbuffer"));
+    const auto store = reinterpret_cast<void(APIENTRY *)(GLenum, GLenum, GLsizei, GLsizei)>(wglGetProcAddress("glRenderbufferStorage")); const auto attach = reinterpret_cast<void(APIENTRY *)(GLenum, GLenum, GLenum, GLuint)>(wglGetProcAddress("glFramebufferRenderbuffer"));
+    GLuint fb, rb; gen(1, &fb); bind(0x8D40, fb); genR(1, &rb); bindR(0x8D41, rb); store(0x8D41, GL_RGBA8, W, H); attach(0x8D40, 0x8CE0, 0x8D41, rb);
+    glViewport(0, 0, W, H); glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, W, H, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity(); glTranslatef(0, 0, .25f);
+
+    SetDllDirectoryA(g_game.c_str());
+    auto *dll = reinterpret_cast<BYTE *>(LoadLibraryA((g_game + "/cstrike/cl_dlls/client_orig.dll").c_str()));
+    if (!dll) { printf("client_orig.dll did not load, error %lu\n", GetLastError()); return 1; }
+    if (reinterpret_cast<const IMAGE_NT_HEADERS32 *>(dll + reinterpret_cast<const IMAGE_DOS_HEADER *>(dll)->e_lfanew)->FileHeader.TimeDateStamp != 0x5F28CDE0) { puts("a different version of the game"); return 1; }
+    const auto get = [&](const char *n) { return GetProcAddress(reinterpret_cast<HMODULE>(dll), n); };
+
+    static cl_enginefunc_t engine;
+    for (void **p = reinterpret_cast<void **>(&engine), **end = p + sizeof engine / 4; p < end; p++) *p = reinterpret_cast<void *>(Nothing<0>);
+    static void *api[128]; for (void *&p : api) p = reinterpret_cast<void *>(Nothing<1>);
+    engine.pTriAPI = reinterpret_cast<triangleapi_s *>(api); engine.pEfxAPI = reinterpret_cast<efx_api_s *>(api); engine.pEventAPI = reinterpret_cast<event_api_s *>(api); engine.pDemoAPI = reinterpret_cast<demo_api_s *>(api); engine.pNetAPI = reinterpret_cast<net_api_s *>(api);
+    engine.pfnRegisterVariable = [](char *n, char *v, int) { return Var(n, v); }; engine.pfnGetCvarPointer = [](const char *n) { return Var(n); };
+    engine.pfnGetCvarFloat = [](char *n) { return Var(n)->value; }; engine.pfnGetCvarString = [](char *n) { return Var(n)->string; };
+    engine.Cvar_SetValue = [](char *n, float v) { Var(n)->value = v; };
+    engine.pfnAddCommand = reinterpret_cast<decltype(engine.pfnAddCommand)>(+[](char *n, void (*f)()) { g_commands[n] = f; return 1; });
+    engine.Cmd_Argc = [] { return static_cast<int>(g_typed.size()); }; engine.Cmd_Argv = [](int i) { return const_cast<char *>(g_typed.at(i).c_str()); };
+    engine.pfnSPR_Load = LoadSprite; engine.pfnSPR_GetList = List;
+    engine.pfnSPR_Frames = [](HSPRITE) { return 8; }; engine.pfnSPR_Height = [](HSPRITE s, int) { return g_pictures[s].height; }; engine.pfnSPR_Width = [](HSPRITE s, int) { return g_pictures[s].width; };
+    engine.pfnSPR_Set = [](HSPRITE s, int r, int g, int b) { g_ink = {s, r, g, b}; };
+    engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = DrawSprite;
+    engine.pfnFillRGBA = engine.pfnFillRGBABlend = Fill;
+    engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return x + 8; };
+    engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = W; s->iHeight = H; s->iFlags = 1; s->iCharHeight = 16; for (short &w : s->charWidths) w = 8; return 1; };
+    engine.pfnHookUserMsg = [](char *n, pfnUserMsgHook f) { g_hooks[n] = f; return 1; };
+    engine.GetClientTime = [] { return g_now; }; engine.GetLocalPlayer = [] { return &g_entities[1]; }; engine.GetEntityByIndex = [](int i) { return &g_entities[i & 31]; };
+    engine.pfnGetPlayerInfo = [](int i, hud_player_info_t *p) { memset(p, 0, sizeof *p); if (i < 3) p->name = const_cast<char *>("someone"); p->thisplayer = i == 1; };
+    engine.pfnGetGameDirectory = []() -> const char * { return "cstrike"; }; engine.pfnGetLevelName = []() -> const char * { return "maps/de_dust2.bsp"; };
+    engine.GetMaxClients = [] { return 32; }; engine.IsSpectateOnly = [] { return 0; };
+    engine.COM_LoadFile = [](char *, int, int *n) -> byte * { if (n) *n = 0; return nullptr; };
+    engine.COM_ParseFile = [](char *, char *t) -> char * { *t = 0; return nullptr; };
+    static std::string console; engine.pfnConsolePrint = [](const char *t) { console += t; };
+    g_entities[1].index = 1; g_entities[1].player = 1;
+    Var("hud_draw", "1"); Var("crosshair", "1");
+
+    static cl_enginefunc_t list; list = engine;
+    hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
+    reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
+
+    // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
+    FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
+    SetCurrentDirectoryA(g_game.c_str());
+    const Factory files = Load(g_game + "\\FileSystem_Stdio.dll"), vgui = Load(g_game + "\\vgui2.dll"), menu = Load(g_game + "\\valve\\cl_dlls\\GameUI.dll");
+    auto *fs = static_cast<IFileSystem *>(files("VFileSystem009", nullptr)); fs->Mount();
+    fs->AddSearchPath((g_game + "\\cstrike").c_str(), "GAME"); fs->AddSearchPath((g_game + "\\valve").c_str(), "DEFAULTGAME"); fs->AddSearchPath((g_game + "\\platform").c_str(), "PLATFORM");
+    Factory all[] = {Engine, vgui, files, menu};
+    reinterpret_cast<void(__fastcall *)(void *, void *, Factory *, int)>(dll + 0x26890)(dll + 0x10067C, nullptr, all, 4);
+    for (DWORD at : {0x28140, 0x28150, 0x28160}) { DWORD old; VirtualProtect(dll + at, 8, PAGE_EXECUTE_READWRITE, &old); memcpy(dll + at, "\x31\xC0\xC3", 3); }
+    *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
+    reinterpret_cast<void (*)()>(get("HUD_Init"))();
+    reinterpret_cast<int (*)()>(get("HUD_VidInit"))();
+    void *&windows = *reinterpret_cast<void **>(dll + 0x145558);
+    windows = *reinterpret_cast<void **>(dll + 0x14555C) = nullptr;
+    static void *quiet[100], **quietTable = quiet; for (void *&q : quiet) q = reinterpret_cast<void *>(&Quiet<0>);
+
+    client_data_t me{}; me.iWeaponBits = 1u << 31; me.fov = 90;
+    using Pixels = std::vector<uint8_t>;
+    const auto redraw = [&] {
+        g_now += .02f; reinterpret_cast<int (*)(client_data_t *, float)>(get("HUD_UpdateClientData"))(&me, g_now);
+        // Sky, a wall and sand, so the picture has bright and dark places.
+        glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
+        glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
+        g_drawn = g_lines = g_letters = 0; windows = &quietTable;
+        hud::BeforeRedraw(); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); hud::AfterRedraw();
+        windows = nullptr;
+        Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
+        return p;
+    };
+    const auto save = [&](const char *name, const Pixels &p) {
+        if (FILE *f = fopen((out + "_" + name + ".ppm").c_str(), "wb")) { fprintf(f, "P6 %d %d 255\n", W, H); for (int y = H - 1; y >= 0; y--) fwrite(&p[static_cast<size_t>(y) * W * 3], 1, static_cast<size_t>(W) * 3, f); fclose(f); }
+    };
+    const auto weapon = [&](const char *name, int ammo, int slot, int id, int carried, int clip) {
+        std::vector<int> w(name, name + strlen(name)); for (int b : {0, ammo, 200, 255, 255, slot, 1, id, 0}) w.push_back(b);
+        Send("WeaponList", w); me.iWeaponBits |= 1 << id; redraw();
+        if (ammo != 255) Send("AmmoX", {ammo, carried});
+        Send("CurWeapon", {1, id, clip});
+    };
+    const auto money = [&](int m, int show) { Send("Money", {m & 255, m >> 8 & 255, 0, 0, show}); };
+    using namespace hud;
+    const auto is = [](const Reading &r, int number, int second = -1) { return r.shown && r.number == number && r.second == second; };
+
+    redraw(); Send("InitHUD", {}); Send("ResetHUD", {}); redraw();
+    Send("Health", {100}); Send("Battery", {75, 0}); Send("ArmorType", {1}); money(3450, 0); Send("RoundTime", {105, 0}); Send("ShowTimer", {});
+    weapon("weapon_ak47", 2, 0, 28, 90, 30);
+    g_now += 10;
+    save("game", redraw());
+    const int theirs = g_drawn;
+    Check(theirs >= 18 && g_lines == 1 && g_letters == 1, "hud_style 0 leaves the game's HUD alone");
+    Check(!LastState().part[kHealth].shown, "and reads nothing");
+
+    Var("hud_style")->value = 1;
+    for (int i = next; i < argc; i++) if (char *eq = strchr(argv[i], '=')) { const std::string n(argv[i], eq); if (!g_vars.count(n)) { printf("no setting %s\n", n.c_str()); return 2; } g_vars[n].value = static_cast<float>(atof(eq + 1)); }
+    GLuint before; glGenTextures(1, &before); glBindTexture(GL_TEXTURE_2D, before);
+    const Pixels normal = redraw(); save("oxet", normal);
+    const State &now = LastState();
+    GLint bound, mode; float matrix[16]; glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound); glGetIntegerv(GL_MATRIX_MODE, &mode); glGetFloatv(GL_MODELVIEW_MATRIX, matrix);
+    Check(mode == GL_MODELVIEW && matrix[14] == .25f && !glIsEnabled(GL_BLEND) && glGetError() == 0, "the game's drawing state is put back");
+    Check(g_drawn == 1 && !g_lines && !g_letters, "the game's numbers are gone, and its flashlight stays");
+    Check(is(now.part[kHealth], 100) && now.part[kHealth].mood == Reading::kNormal, "health");
+    Check(is(now.part[kArmor], 75) && now.part[kArmor].icon == 1, "armour with a helmet");
+    Check(is(now.part[kAmmo], 30, 90) && now.part[kAmmo].icon == 0, "ammo");
+    Check(is(now.part[kMoney], 3450) && !now.change.shown, "money");
+    Check(now.part[kTimer].shown && now.part[kTimer].number == 1 && now.part[kTimer].second >= 20 && now.part[kTimer].second < 60, "timer");
+
+    Send("ArmorType", {0}); redraw(); Check(now.part[kArmor].icon == 0, "armour without a helmet");
+    Send("Health", {9}); Send("Battery", {0, 0}); money(1950, 1); redraw(); const Pixels hurt = redraw(); save("hurt", hurt);
+    Check(is(now.part[kHealth], 9) && now.part[kHealth].mood == Reading::kRed, "low health is red");
+    Check(is(now.part[kArmor], 0) && now.part[kArmor].flash > .3f, "a number that just changed is brighter");
+    Check(now.change.shown && now.change.number == -1500 && now.part[kMoney].number == 1950, "money you spent");
+    money(5200, 1); redraw(); save("earned", redraw()); Check(now.change.shown && now.change.number == 3250 && now.part[kMoney].number == 5200, "money you got");
+    g_now += 20; redraw(); Check(!now.change.shown && now.part[kArmor].flash < .05f, "both go away again");
+    g_now += 55; bool red = false, plain = false; for (int i = 0; i < 40; i++) { redraw(); g_now += .05f; (now.part[kTimer].mood == Reading::kRed ? red : plain) = true; }
+    Check(now.part[kTimer].number == 0 && now.part[kTimer].second > 0 && red && plain, "the timer blinks red at the end, like the game's");
+    Send("RoundTime", {65, 0}); redraw(); Check(now.part[kTimer].number == 1 && now.part[kTimer].second <= 5, "1:05 and not 1:5");
+
+    weapon("weapon_hegrenade", 12, 3, 4, 1, 255); redraw(); save("grenade", redraw()); Check(is(now.part[kAmmo], 1) && now.part[kAmmo].icon == 1, "a grenade");
+    weapon("weapon_c4", 14, 4, 6, 1, 255); redraw(); Check(is(now.part[kAmmo], 1) && now.part[kAmmo].icon == 2, "the bomb");
+    weapon("weapon_knife", 255, 2, 29, 0, 255); redraw(); Check(!now.part[kAmmo].shown && now.part[kHealth].shown, "the knife has no ammo");
+    weapon("weapon_m249", 3, 0, 20, 200, 100); redraw(); Check(is(now.part[kAmmo], 100, 200), "three numbers on both sides");
+    Send("CurWeapon", {1, 20, 0}); redraw(); Check(is(now.part[kAmmo], 0, 200), "an empty gun");
+    Send("HideWeapon", {8 | 16 | 32}); redraw(); Check(!now.part[kHealth].shown && !now.part[kArmor].shown && !now.part[kTimer].shown && !now.part[kMoney].shown, "what the server hides stays hidden"); Send("HideWeapon", {0});
+    Var("hud_draw")->value = 0; redraw(); Check(!now.part[kHealth].shown && !now.part[kAmmo].shown, "hud_draw 0 hides Oxet's HUD too"); Var("hud_draw")->value = 1;
+    const unsigned bits = me.iWeaponBits; me.iWeaponBits = 0; redraw(); Check(!now.part[kHealth].shown && now.part[kTimer].shown && now.above > 0 && now.below > 0, "spectating leaves room for the two bars"); me.iWeaponBits = bits;
+
+    // Commands.
+    g_typed = {"hud_color", "0", "200", "255"}; g_commands.at("hud_color")(); Check(Var("hud_red")->value == 0 && Var("hud_blue")->value == 255 && Var("hud_same_color")->value == 1, "hud_color sets every part");
+    g_typed = {"hud_ammo_color", "255", "0", "0"}; g_commands.at("hud_ammo_color")();
+    Check(Var("hud_same_color")->value == 0 && Var("hud_ammo_red")->value == 255 && Var("hud_health_red")->value == 0 && Var("hud_timer_blue")->value == 255, "a colour for one part leaves the others as they were");
+    g_typed = {"hud_money_color", "255"}; console.clear(); g_commands.at("hud_money_color")(); Check(Var("hud_money_red")->value == 0 && !console.empty(), "a wrong colour explains itself and changes nothing");
+    save("colours", redraw());
+    LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); redraw(); glFinish(); QueryPerformanceCounter(&a);
+    for (int i = 0; i < 300; i++) { hud::BeforeRedraw(); windows = &quietTable; reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); windows = nullptr; hud::AfterRedraw(); }
+    glFinish(); QueryPerformanceCounter(&b);
+    const double ours = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 300;
+    console.clear(); g_commands.at("hud_help")(); puts(console.c_str());
+    g_commands.at("hud_reset")(); redraw(); Check(Var("hud_style")->value == 0 && g_lines == 1 && g_letters == 1, "hud_reset gives back the game's own");
+    printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, ours);
+    fflush(stdout); TerminateProcess(GetCurrentProcess(), g_failed != 0);
+}

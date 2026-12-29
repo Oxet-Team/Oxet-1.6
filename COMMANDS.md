@@ -11,6 +11,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Viewmodel position | `viewmodel_help` | `viewmodel_reset` | always on |
 | Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
 | Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
+| Your own HUD | `hud_help` | `hud_reset` | `hud_style 1` |
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
 
@@ -85,6 +86,36 @@ It shows only what the game's own radar shows, and no further away. Enemies neve
 
 The map is the overview picture that comes with it. If a map has none, Oxet draws one from the map file, which can make the game pause for about a second the first time. It needs the game's OpenGL mode.
 
+### Your own HUD
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `hud_style` | 0 is the game's own, 1 is Oxet's | 0 or 1 | 0 |
+| `hud_scale` | Size of everything | 0.5 to 3 | 1 |
+| `hud_background` | Dark plate behind each part. 0 is none, 255 is solid | 0 to 255 | 110 |
+| `hud_color` | One colour for every part: red, green, blue. For example `hud_color 0 255 255` | 0 to 255 each | 255 176 64 |
+| `hud_red`, `hud_green`, `hud_blue` | Only one part of that colour | 0 to 255 | 255, 176, 64 |
+| `hud_same_color` | 1 uses that colour for every part, 0 gives each part its own | 0 or 1 | 1 |
+
+The five parts are health, armor, ammo, money and the round timer. Each has the same settings:
+
+| What it does | Range | Normal | Health | Armor | Ammo | Money | Timer |
+|---|---|---|---|---|---|---|---|
+| Place across the screen: 0 is left, 100 is right | 0 to 100 | see below | `hud_health_x` | `hud_armor_x` | `hud_ammo_x` | `hud_money_x` | `hud_timer_x` |
+| Place down the screen: 0 is top, 100 is bottom | 0 to 100 | see below | `hud_health_y` | `hud_armor_y` | `hud_ammo_y` | `hud_money_y` | `hud_timer_y` |
+| Size | 0.5 to 3 | 1 | `hud_health_scale` | `hud_armor_scale` | `hud_ammo_scale` | `hud_money_scale` | `hud_timer_scale` |
+| 0 is invisible, 255 is solid | 0 to 255 | 255 | `hud_health_alpha` | `hud_armor_alpha` | `hud_ammo_alpha` | `hud_money_alpha` | `hud_timer_alpha` |
+| Its own colour, for example `hud_ammo_color 255 0 0` | 0 to 255 each | 255 176 64 | `hud_health_color` | `hud_armor_color` | `hud_ammo_color` | `hud_money_color` | `hud_timer_color` |
+| Only the red part | 0 to 255 | 255 | `hud_health_red` | `hud_armor_red` | `hud_ammo_red` | `hud_money_red` | `hud_timer_red` |
+| Only the green part | 0 to 255 | 176 | `hud_health_green` | `hud_armor_green` | `hud_ammo_green` | `hud_money_green` | `hud_timer_green` |
+| Only the blue part | 0 to 255 | 64 | `hud_health_blue` | `hud_armor_blue` | `hud_ammo_blue` | `hud_money_blue` | `hud_timer_blue` |
+
+Normal places, across and down: health 0 and 100, armor 20 and 100, ammo 100 and 100, money 100 and 94, timer 50 and 100.
+
+Setting a colour for one part switches `hud_same_color` to 0. If two parts would cover each other, the second one moves out of the way.
+
+The HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, killfeed, chat, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
+
 ### Your own body
 
 | Command | What it does | Range | Normal |
@@ -124,18 +155,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | `viewmodel_hand` | Left or right hand |
 | `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/mishamumladze/Oxet-1.6/issues/1)) |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
-
-### Health, armour, ammo, money and timer
-
-Each part gets the same four settings. Replace `NAME` with `health`, `armor`, `ammo`, `money` or `timer`.
-
-| Command | What it will do |
-|---|---|
-| `hud_NAME_x`, `hud_NAME_y` | Move it |
-| `hud_NAME_scale` | Make it bigger or smaller |
-| `hud_NAME_alpha` | Make it see-through |
-| `hud_NAME_color` | Red, green, blue |
-| `hud_help`, `hud_reset` | List them, put them back to normal |
 
 ### Killfeed and chat
 

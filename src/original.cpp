@@ -6,6 +6,7 @@ namespace original {
 FFn F;
 InitializeFn Initialize;
 HudInitFn HudInit;
+RedrawFn Redraw;
 CalcRefdefFn CalcRefdef;
 StudioEventFn StudioEvent;
 StudioInterfaceFn StudioInterface;
@@ -58,6 +59,7 @@ extern "C" void __cdecl original::LoadOriginal() {
     Find(dll, "F", F);
     Find(dll, "Initialize", Initialize);
     Find(dll, "HUD_Init", HudInit);
+    Find(dll, "HUD_Redraw", Redraw);
     Find(dll, "V_CalcRefdef", CalcRefdef);
     Find(dll, "HUD_StudioEvent", StudioEvent);
     Find(dll, "HUD_GetStudioModelInterface", StudioInterface);
