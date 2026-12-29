@@ -7,7 +7,7 @@
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.6.0"
+#define OXET_VERSION "0.7.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 

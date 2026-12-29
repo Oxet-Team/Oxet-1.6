@@ -1,0 +1,407 @@
+#include "preview.h"
+#include "crosshair.h"
+#include "engine_files.h"
+#include "radar_map.h"
+#include "studio.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#undef clamp   // the SDK has a macro with this name
+
+namespace {
+constexpr float kPi = 3.14159265f;
+const cl_enginefunc_t *g_engine;
+
+struct Colour { float r, g, b; };
+Colour Mix(Colour a, Colour b, float t) { return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t}; }
+struct Point { float x, y; };
+
+struct Canvas {
+    uint8_t *pixels;
+    int width, height;
+    void Put(int x, int y, Colour c) {
+        if (x < 0 || y < 0 || x >= width || y >= height) return;
+        uint8_t *p = pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4;
+        p[0] = static_cast<uint8_t>(std::clamp(c.r, 0.f, 255.f)); p[1] = static_cast<uint8_t>(std::clamp(c.g, 0.f, 255.f)); p[2] = static_cast<uint8_t>(std::clamp(c.b, 0.f, 255.f)); p[3] = 255;
+    }
+    bool Shows(int x, int y) const { return pixels[(static_cast<size_t>(y) * preview::kWide + x) * 4 + 3] != 0; }   // false in the space between two pictures
+    Colour Get(int x, int y) const { const uint8_t *p = pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4; return {float(p[0]), float(p[1]), float(p[2])}; }
+};
+
+// A place to look at: sky, a brick wall and sand. x and y go from -1 to 1 across the width, turned is in degrees.
+Colour Scene(float x, float y, float turned) {
+    if (y > .2f) return Mix({150, 128, 92}, {196, 172, 128}, std::min(1.f, (y - .2f) * 1.6f));
+    if (y < -.3f) return Mix({172, 196, 214}, {96, 138, 180}, std::min(1.f, (-.3f - y) * 1.6f));
+    const float along = (x + turned / 45) * 5 + 100, up = (y + .3f) * 12, row = floorf(up);
+    const float side = along + (static_cast<int>(row) & 1 ? .5f : 0), brick = floorf(side);
+    if (up - row < .09f || side - brick < .045f) return {118, 98, 70};
+    const int shade = (static_cast<int>(brick) * 7 + static_cast<int>(row) * 13) % 5;
+    return {168.f + shade * 4, 143.f + shade * 4, 103.f + shade * 3};
+}
+
+// ---------- crosshair ----------
+void DrawCrosshair(Canvas &to, const preview::Value &value, double seconds) {
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++)
+        to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (y * 2.f - to.height) / to.width, 0));
+    crosshair::Look look;   // starts out the same as the game's own
+    int gameGap = 5;
+    const auto whole = [&](const char *name) { return static_cast<int>(lroundf(value(name))); };
+    const int style = whole("crosshair_style");
+    if (style) look = {whole("crosshair_size"), whole("crosshair_gap"), whole("crosshair_thickness"), whole("crosshair_outline"), whole("crosshair_dot") != 0, whole("crosshair_t") != 0,
+                       whole("crosshair_red"), whole("crosshair_green"), whole("crosshair_blue"), whole("crosshair_alpha")};
+    look.spreads = style != 1;
+    if (style == 2) gameGap += static_cast<int>(lroundf(8 * std::clamp(static_cast<float>(sin(seconds * 2.2)) * 1.5f + .5f, 0.f, 1.f)));   // stand, walk, stand
+    crosshair::Paint(look, to.width / 2, to.height / 2, gameGap, [&](int x, int y, int w, int h, int r, int g, int b, int a) {
+        for (int j = std::max(y, 0); j < std::min(y + h, to.height); j++) for (int i = std::max(x, 0); i < std::min(x + w, to.width); i++)
+            to.Put(i, j, Mix(to.Get(i, j), {float(r), float(g), float(b)}, a / 255.f));
+    });
+}
+
+// ---------- viewmodel ----------
+// The game's own AK-47, standing still, as a list of triangles around the player's eye: forward, left, up.
+struct Corner { float at[3], light, s, t; };
+struct Skin { int width = 0, height = 0; const uint8_t *pixels = nullptr, *colours = nullptr; bool holes = false; };
+struct Weapon {
+    bool tried = false;
+    std::vector<uint8_t> file;
+    std::vector<Skin> skins;
+    struct Triangle { Corner corner[3]; int skin; };
+    std::vector<Triangle> triangles;
+    // Files can be broken, so every look into this one is checked.
+    template <class T> const T *At(int offset, int count = 1) const {
+        if (offset < 0 || count < 0 || static_cast<uint64_t>(offset) + static_cast<uint64_t>(count) * sizeof(T) > file.size()) return nullptr;
+        return reinterpret_cast<const T *>(file.data() + offset);
+    }
+} g_weapon;
+
+// One of a bone's six numbers in the first frame of an animation.
+float FirstFrame(const Weapon &w, const mstudiobone_t &bone, int animation, int j) {
+    const auto *a = w.At<mstudioanim_t>(animation);
+    if (!a || !a->offset[j]) return bone.value[j];
+    const auto *v = w.At<mstudioanimvalue_t>(animation + a->offset[j], 2);
+    return v && v->num.valid ? bone.value[j] + v[1].value * bone.scale[j] : bone.value[j];
+}
+
+bool ReadWeapon(Weapon &w) {
+    if (!EngineLoader(g_engine)("models/v_ak47.mdl", w.file)) return false;
+    const auto *head = w.At<studiohdr_t>(0);
+    if (!head || head->id != 0x54534449 || head->version != 10 || head->numbones < 1 || head->numbones > MAXSTUDIOBONES) return false;
+    const auto *bones = w.At<mstudiobone_t>(head->boneindex, head->numbones);
+    const auto *idle = w.At<mstudioseqdesc_t>(head->seqindex);
+    const auto *textures = w.At<mstudiotexture_t>(head->textureindex, head->numtextures);
+    const auto *refs = w.At<short>(head->skinindex, head->numskinref);
+    if (!bones || !idle || idle->seqgroup || !textures || !refs) return false;
+
+    float place[MAXSTUDIOBONES][3][4];
+    for (int i = 0; i < head->numbones; i++) {
+        if (bones[i].parent >= i) return false;
+        float v[6];
+        for (int j = 0; j < 6; j++) v[j] = FirstFrame(w, bones[i], idle->animindex + i * static_cast<int>(sizeof(mstudioanim_t)), j);
+        const float sr = sinf(v[3]), cr = cosf(v[3]), sp = sinf(v[4]), cp = cosf(v[4]), sy = sinf(v[5]), cy = cosf(v[5]);
+        const float m[3][4] = {{cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy, v[0]}, {cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy, v[1]}, {-sp, sr * cp, cr * cp, v[2]}};
+        if (bones[i].parent < 0) { memcpy(place[i], m, sizeof m); continue; }
+        const auto &p = place[bones[i].parent];
+        for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) place[i][r][c] = p[r][0] * m[0][c] + p[r][1] * m[1][c] + p[r][2] * m[2][c] + (c == 3 ? p[r][3] : 0);
+    }
+    for (int i = 0; i < head->numtextures; i++) {
+        const auto &t = textures[i];
+        Skin s;
+        if (t.width > 0 && t.height > 0 && t.width <= 1024 && t.height <= 1024) s.pixels = w.At<uint8_t>(t.index, t.width * t.height + 768);
+        if (s.pixels) { s.width = t.width; s.height = t.height; s.colours = s.pixels + t.width * t.height; s.holes = (t.flags & 0x40) != 0; }
+        w.skins.push_back(s);
+    }
+    const auto *parts = w.At<mstudiobodyparts_t>(head->bodypartindex, head->numbodyparts);
+    if (!parts) return false;
+    for (int b = 0; b < head->numbodyparts; b++) {
+        const auto *model = w.At<mstudiomodel_t>(parts[b].modelindex);
+        if (!model) return false;
+        const auto *points = w.At<vec3_t>(model->vertindex, model->numverts), *normals = w.At<vec3_t>(model->normindex, model->numnorms);
+        const auto *pointBones = w.At<uint8_t>(model->vertinfoindex, model->numverts), *normalBones = w.At<uint8_t>(model->norminfoindex, model->numnorms);
+        const auto *meshes = w.At<mstudiomesh_t>(model->meshindex, model->nummesh);
+        if (!points || !normals || !pointBones || !normalBones || !meshes) return false;
+        for (int k = 0; k < model->nummesh; k++) {
+            if (meshes[k].skinref < 0 || meshes[k].skinref >= head->numskinref) return false;
+            const int skin = refs[meshes[k].skinref];
+            if (skin < 0 || skin >= head->numtextures || !w.skins[skin].pixels) return false;
+            int at = meshes[k].triindex;
+            for (;;) {
+                const short *start = w.At<short>(at);
+                if (!start) return false;
+                const int count = abs(*start);
+                if (!count) break;
+                const bool fan = *start < 0;
+                const short *t = w.At<short>(at + 2, count * 4);
+                if (!t) return false;
+                at += 2 + count * 8;
+                std::vector<Corner> run;
+                for (int i = 0; i < count; i++, t += 4) {
+                    if (t[0] < 0 || t[0] >= model->numverts || t[1] < 0 || t[1] >= model->numnorms || pointBones[t[0]] >= head->numbones || normalBones[t[1]] >= head->numbones) return false;
+                    const auto &m = place[pointBones[t[0]]], &nm = place[normalBones[t[1]]];
+                    const float *p = points[t[0]], *n = normals[t[1]];
+                    Corner c{};
+                    float facing[3];
+                    for (int r = 0; r < 3; r++) { c.at[r] = m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3]; facing[r] = nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]; }
+                    c.light = std::clamp(.75f + .35f * facing[2] - .15f * facing[0], .35f, 1.15f);   // light from above
+                    c.s = t[2]; c.t = t[3];
+                    run.push_back(c);
+                }
+                for (int i = 2; i < count; i++) w.triangles.push_back({{fan ? run[0] : run[i & 1 ? i - 1 : i - 2], fan ? run[i - 1] : run[i & 1 ? i - 2 : i - 1], run[i]}, skin});
+            }
+        }
+    }
+    return !w.triangles.empty();
+}
+
+double g_moveUntil;       // the example walks and turns for a moment after you change one of those two settings
+float g_lastMoves[2] = {-1, -1};
+
+void DrawViewmodel(Canvas &to, const preview::Value &value, double seconds) {
+    if (!g_weapon.tried) { g_weapon.tried = true; if (!g_engine || !ReadWeapon(g_weapon)) g_weapon.triangles.clear(); }
+
+    // Walking and turning, worked out the way the game and Oxet do it.
+    const float left_ = static_cast<float>(g_moveUntil - seconds), moving = std::clamp(left_, 0.f, 1.f), now = static_cast<float>(seconds - g_moveUntil);
+    const float walk = (.75f + 1.75f * sinf(now * 2 * kPi / .8f)) * .4f * value("viewmodel_bob") * moving;
+    constexpr float kTurns = 3, kFar = 25;   // turns this fast, this many degrees each way
+    const float turned = kFar * sinf(now * kTurns) * moving, behind = kFar * kTurns / 12 * cosf(now * kTurns - atanf(kTurns / 12)) * moving;   // what a lag of 12 a second settles to
+    const float lag = std::clamp(-behind, -10.f, 10.f) * value("viewmodel_sway") * .4f * kPi / 180, sy = sinf(lag), cy = cosf(lag);
+
+    constexpr int kFine = 2;   // draws at twice the size, so edges come out smooth
+    const int w = to.width * kFine, h = to.height * kFine;
+    std::vector<float> depth(static_cast<size_t>(w) * h, 0.f);   // one divided by the distance
+    std::vector<Colour> fine(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) fine[static_cast<size_t>(y) * w + x] = Scene((x * 2.f - w) / w, (y * 2.f - h) / w, -turned);
+
+    const float zoom = 1 / tanf(value("viewmodel_fov") * kPi / 360) * w / 2;
+    const cvar_t *hand = g_engine ? g_engine->pfnGetCvarPointer("cl_righthand") : nullptr;
+    const float mirror = !hand || hand->value != 0 ? -1.f : 1.f;   // the file has the weapon in the left hand
+    for (const Weapon::Triangle &t : g_weapon.triangles) {
+        struct { float x, y, d, light, s, t; } c[3];
+        bool behindEye = false;
+        for (int i = 0; i < 3; i++) {
+            const float *p = t.corner[i].at, x = p[0], y = p[1] * mirror;
+            const float forward = x * cy - y * sy + value("viewmodel_offset_y") + walk, left = x * sy + y * cy - value("viewmodel_offset_x"), up = p[2] - 1 + value("viewmodel_offset_z");
+            if (forward < 1) { behindEye = true; break; }
+            const float d = 1 / forward;
+            c[i] = {w / 2.f - left * d * zoom, h / 2.f - up * d * zoom, d, t.corner[i].light * d, t.corner[i].s * d, t.corner[i].t * d};
+        }
+        if (behindEye) continue;
+        const float area = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (c[1].y - c[0].y);
+        if (area * mirror >= 0) continue;   // seen from its back
+        const Skin &skin = g_weapon.skins[t.skin];
+        const int x0 = std::max(0, static_cast<int>(floorf(std::min({c[0].x, c[1].x, c[2].x})))), x1 = std::min(w - 1, static_cast<int>(ceilf(std::max({c[0].x, c[1].x, c[2].x}))));
+        const int y0 = std::max(0, static_cast<int>(floorf(std::min({c[0].y, c[1].y, c[2].y})))), y1 = std::min(h - 1, static_cast<int>(ceilf(std::max({c[0].y, c[1].y, c[2].y}))));
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+            const float px = x + .5f, py = y + .5f;
+            const float b1 = ((px - c[0].x) * (c[2].y - c[0].y) - (c[2].x - c[0].x) * (py - c[0].y)) / area, b2 = ((c[1].x - c[0].x) * (py - c[0].y) - (px - c[0].x) * (c[1].y - c[0].y)) / area, b0 = 1 - b1 - b2;
+            if (b0 < 0 || b1 < 0 || b2 < 0) continue;
+            const float d = c[0].d * b0 + c[1].d * b1 + c[2].d * b2;
+            float &nearest = depth[static_cast<size_t>(y) * w + x];
+            if (d <= nearest) continue;
+            const auto even = [&](auto part) { return (c[0].*part * b0 + c[1].*part * b1 + c[2].*part * b2) / d; };
+            using C = std::remove_reference_t<decltype(c[0])>;
+            const int s = std::clamp(static_cast<int>(even(&C::s)), 0, skin.width - 1), v = std::clamp(static_cast<int>(even(&C::t)), 0, skin.height - 1);
+            const uint8_t index = skin.pixels[v * skin.width + s], *rgb = skin.colours + index * 3;
+            if (skin.holes && index == 255) continue;
+            nearest = d;
+            const float light = even(&C::light);
+            fine[static_cast<size_t>(y) * w + x] = {std::min(rgb[0] * light, 255.f), std::min(rgb[1] * light, 255.f), std::min(rgb[2] * light, 255.f)};
+        }
+    }
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        Colour sum{};
+        for (int j = 0; j < kFine; j++) for (int i = 0; i < kFine; i++) { const Colour &c = fine[static_cast<size_t>(y * kFine + j) * w + x * kFine + i]; sum = {sum.r + c.r, sum.g + c.g, sum.b + c.b}; }
+        constexpr float k = 1.f / (kFine * kFine);
+        to.Put(x, y, {sum.r * k, sum.g * k, sum.b * k});
+    }
+}
+
+// ---------- radar ----------
+struct Radar {
+    bool tried = false;
+    radar::Picture map;               // de_dust2 from above
+    std::vector<radar::Picture> smaller;   // the same at half, a quarter, ... of the size
+    int spriteWidth = 0, spriteHeight = 0;
+    std::vector<uint8_t> sprite;      // the game's own radar, RGB
+} g_radar;
+
+void ReadRadar() {
+    g_radar.tried = true;
+    if (!g_engine) return;
+    const rt::Loader load = EngineLoader(g_engine);
+    if (!radar::FromOverview("maps/de_dust2.bsp", load, g_radar.map)) g_radar.map = {};
+    const radar::Picture *from = &g_radar.map;
+    g_radar.smaller.reserve(8);
+    while (from->width >= 16 && from->height >= 16 && g_radar.smaller.size() < 6) {
+        radar::Picture half = {};
+        half.width = from->width / 2; half.height = from->height / 2;
+        half.pixels.resize(static_cast<size_t>(half.width) * half.height * 4);
+        for (int y = 0; y < half.height; y++) for (int x = 0; x < half.width; x++) for (int c = 0; c < 4; c++) {
+            const auto one = [&](int i, int j) { return from->pixels[(static_cast<size_t>(y * 2 + j) * from->width + x * 2 + i) * 4 + c]; };
+            half.pixels[(static_cast<size_t>(y) * half.width + x) * 4 + c] = static_cast<uint8_t>((one(0, 0) + one(1, 0) + one(0, 1) + one(1, 1)) / 4);
+        }
+        g_radar.smaller.push_back(std::move(half));
+        from = &g_radar.smaller.back();
+    }
+    // A sprite file: ten numbers, its colours, then the first picture.
+    std::vector<uint8_t> f;
+    if (!load("sprites/radar640.spr", f) || f.size() < 42 || memcmp(f.data(), "IDSP", 4)) return;
+    const auto number = [&](size_t at) { int v = 0; if (at + 4 <= f.size()) memcpy(&v, f.data() + at, 4); return v; };
+    const size_t colours = f[40] | f[41] << 8, frame = 42 + colours * 3;
+    const int w = number(frame + 12), h = number(frame + 16);
+    if (!colours || colours > 256 || w < 1 || h < 1 || w > 512 || h > 512 || frame + 20 + static_cast<size_t>(w) * h > f.size()) return;
+    for (int i = 0; i < w * h; i++) { const size_t c = std::min<size_t>(f[frame + 20 + i], colours - 1); g_radar.sprite.insert(g_radar.sprite.end(), &f[42 + c * 3], &f[42 + c * 3] + 3); }
+    g_radar.spriteWidth = w; g_radar.spriteHeight = h;
+}
+
+bool Inside(const std::vector<Point> &shape, float x, float y) {
+    bool in = false;
+    for (size_t i = 0, j = shape.size() - 1; i < shape.size(); j = i++)
+        if ((shape[i].y > y) != (shape[j].y > y) && x < (shape[j].x - shape[i].x) * (y - shape[i].y) / (shape[j].y - shape[i].y) + shape[i].x) in = !in;
+    return in;
+}
+
+// The radar as radar.cpp draws it, around a middle. dot is the size of a teammate.
+void DrawOxetRadar(Canvas &to, Point middle, float radius, float dot, const preview::Value &value, float yaw) {
+    constexpr float kEye[2] = {-300, 1150};   // the middle of the map
+    constexpr float kMates[][2] = {{-520, 1700}, {180, 900}, {-1150, 1500}, {900, 2100}};
+    const bool circle = value("radar_round") >= .5f, turns = value("radar_rotate") >= .5f;
+    const float solid = value("radar_alpha") / 255, pixel = value("radar_range") / radius;
+    const float up = (turns ? yaw : g_radar.map.up) * kPi / 180, ux = cosf(up), uy = sinf(up);
+
+    struct Mark { Point at; float size; std::vector<Point> shape; Colour colour; };   // no shape is a dot
+    std::vector<Mark> marks;
+    for (const auto &mate : kMates) {
+        const float dx = mate[0] - kEye[0], dy = mate[1] - kEye[1];
+        Point p{(dx * uy - dy * ux) / pixel, -(dx * ux + dy * uy) / pixel};
+        const float room = radius - dot * 1.4f, far_ = circle ? sqrtf(p.x * p.x + p.y * p.y) : std::max(fabsf(p.x), fabsf(p.y));
+        if (far_ > room) { p.x *= room / far_; p.y *= room / far_; }
+        for (float s : {1.4f, 1.f}) marks.push_back({{middle.x + p.x, middle.y + p.y}, dot * s, {}, s > 1 ? Colour{0, 0, 0} : Colour{95, 170, 255}});
+    }
+    const float angle = turns ? 0 : (g_radar.map.up - yaw) * kPi / 180, c = cosf(angle), s = sinf(angle);
+    for (float size : {1.47f, 1.05f}) {
+        Mark m{middle, 0, {}, size > 1.2f ? Colour{0, 0, 0} : Colour{255, 255, 255}};
+        for (Point p : {Point{0, -1.5f}, {1.05f, 1.1f}, {0, .55f}, {-1.05f, 1.1f}}) m.shape.push_back({middle.x + (p.x * c - p.y * s) * size * dot, middle.y + (p.x * s + p.y * c) * size * dot});
+        marks.push_back(m);
+    }
+
+    // The copy of the map whose pixels are about as big as ours.
+    const radar::Picture *map = &g_radar.map;
+    const float *u = g_radar.map.u, *v = g_radar.map.v;
+    constexpr int kFine = 3;
+    if (map->width) {
+        const float step = pixel / kFine * sqrtf(u[0] * u[0] + u[1] * u[1]) * map->width;   // the big picture's pixels for each of our looks
+        for (size_t i = 0; i < g_radar.smaller.size() && step > 1.5f * (1 << i); i++) map = &g_radar.smaller[i];
+    }
+    std::vector<const Mark *> near_;   // the ones that can touch the pixel at hand
+    const int reach = static_cast<int>(radius) + 2;
+    for (int y = static_cast<int>(middle.y) - reach; y <= static_cast<int>(middle.y) + reach; y++) for (int x = static_cast<int>(middle.x) - reach; x <= static_cast<int>(middle.x) + reach; x++) {
+        if (x < 0 || y < 0 || x >= to.width || y >= to.height || !to.Shows(x, y)) continue;
+        const Colour under = to.Get(x, y);
+        const float cx = x + .5f - middle.x, cy = y + .5f - middle.y;
+        if ((circle ? sqrtf(cx * cx + cy * cy) : std::max(fabsf(cx), fabsf(cy))) > radius + 1) continue;
+        near_.clear();
+        for (const Mark &m : marks) { const float reach_ = (m.shape.empty() ? m.size : dot * 2.3f) + 1; if (fabsf(x + .5f - m.at.x) < reach_ && fabsf(y + .5f - m.at.y) < reach_) near_.push_back(&m); }
+        Colour sum{};
+        for (int k = 0; k < kFine * kFine; k++) {
+            const float px = x + (k % kFine + .5f) / kFine, py = y + (k / kFine + .5f) / kFine, dx = px - middle.x, dy = py - middle.y;
+            const float out = circle ? sqrtf(dx * dx + dy * dy) : std::max(fabsf(dx), fabsf(dy));
+            Colour at = under;
+            if (out < radius) at = Mix(at, {150, 155, 165}, .55f * solid);
+            if (out < radius - 1.5f) {
+                at = Mix(at, {14, 16, 20}, .8f * solid);
+                const float right = dx * pixel, forward = -dy * pixel, wx = kEye[0] + ux * forward + uy * right, wy = kEye[1] + uy * forward - ux * right;
+                const float s_ = wx * u[0] + wy * u[1] + u[2], t_ = wx * v[0] + wy * v[1] + v[2];
+                if (map->width && s_ >= 0 && t_ >= 0 && s_ < 1 && t_ < 1) {
+                    const uint8_t *m = &map->pixels[(static_cast<size_t>(t_ * map->height) * map->width + static_cast<size_t>(s_ * map->width)) * 4];
+                    const float keep = 1 - m[3] / 255.f * solid;
+                    at = {at.r * keep + m[0] * solid, at.g * keep + m[1] * solid, at.b * keep + m[2] * solid};
+                }
+            }
+            for (const Mark *one : near_) {
+                const Mark &m = *one;
+                const float mx = px - m.at.x, my = py - m.at.y;
+                if (m.shape.empty() ? mx * mx + my * my < m.size * m.size : Inside(m.shape, px, py)) at = Mix(at, m.colour, m.colour.r + m.colour.g > 0 ? 1.f : .75f);
+            }
+            sum = {sum.r + at.r, sum.g + at.g, sum.b + at.b};
+        }
+        constexpr float k = 1.f / (kFine * kFine);
+        to.Put(x, y, {sum.r * k, sum.g * k, sum.b * k});
+    }
+}
+
+// The game's green radar, which adds its colour to what is behind it.
+void DrawGameRadar(Canvas &to, float left, float top, float size) {
+    if (g_radar.sprite.empty()) return;
+    for (int y = static_cast<int>(top); y < top + size; y++) for (int x = static_cast<int>(left); x < left + size; x++) {
+        const int s = static_cast<int>((x - left) / size * g_radar.spriteWidth), t = static_cast<int>((y - top) / size * g_radar.spriteHeight);
+        if (x < 0 || y < 0 || x >= to.width || y >= to.height || s < 0 || t < 0 || s >= g_radar.spriteWidth || t >= g_radar.spriteHeight) continue;
+        const uint8_t *p = &g_radar.sprite[(static_cast<size_t>(t) * g_radar.spriteWidth + s) * 3];
+        const Colour c = to.Get(x, y);
+        to.Put(x, y, {c.r + p[0] * 25 / 255.f, c.g + p[1] * 75 / 255.f, c.b + p[2] * 25 / 255.f});
+    }
+}
+
+// Left: the radar up close. Right: your whole screen, with the radar where it will be and as big as it will be.
+void DrawRadar(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, double seconds) {
+    if (!g_radar.tried) ReadRadar();
+    const float yaw = 90 + 40 * static_cast<float>(sin(seconds * .5));
+    const int close = to.height, space = 8, wide = to.width - close - space, tall = std::min(to.height, wide * screenHeight / std::max(screenWidth, 1));
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        if (x < close) to.Put(x, y, Scene((x * 2.f - close) / close, (y * 2.f - close) / close, 0));
+        else if (x >= close + space && y < tall) {
+            const int sx = x - close - space;
+            const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
+            to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
+        }
+        else { uint8_t *p = to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4; memset(p, 0, 4); }   // see-through
+    }
+    const float small = static_cast<float>(wide) / screenWidth;
+    if (value("radar_style") < .5f) {
+        DrawGameRadar(to, 4, 4, close - 8.f);
+        DrawGameRadar(to, close + space + 1.f, 1, g_radar.spriteWidth * small);
+        return;
+    }
+    const float W = static_cast<float>(screenWidth), H = static_cast<float>(screenHeight), edge = floorf(H / 90), scale = value("radar_scale");
+    const float radius = std::min(floorf(H * scale / 10), std::min(W, H) / 2 - edge), dot = std::max(3.f, H / 270 * sqrtf(scale));
+    const Point middle{edge + radius + (W - 2 * (edge + radius)) * value("radar_x") / 100, edge + radius + (H - 2 * (edge + radius)) * value("radar_y") / 100};
+    const float big = (close / 2.f - 6) / radius;
+    DrawOxetRadar(to, {close / 2.f, close / 2.f}, radius * big, dot * big, value, yaw);
+    DrawOxetRadar(to, {close + space + middle.x * small, middle.y * small}, radius * small, std::max(dot * small, .8f), value, yaw);
+}
+
+constexpr const char *kSettings[][11] = {
+    {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha"},
+    {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
+    {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
+};
+float g_drawn[11];
+int g_drawnKind = -1;
+double g_drawnAt;
+}
+
+void preview::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
+
+void preview::Draw(Kind kind, int width, int height, int screenWidth, int screenHeight, const Value &value, double seconds, Picture &out) {
+    const int k = static_cast<int>(kind);
+    float now[11]{};
+    for (int i = 0; i < 11 && kSettings[k][i]; i++) now[i] = value(kSettings[k][i]);
+    if (kind == Kind::Viewmodel) {
+        if (g_lastMoves[0] >= 0 && (now[4] != g_lastMoves[0] || now[5] != g_lastMoves[1])) g_moveUntil = seconds + 4;
+        g_lastMoves[0] = now[4]; g_lastMoves[1] = now[5];
+    }
+    const bool moves = kind == Kind::Crosshair ? now[0] >= 1.5f : kind == Kind::Radar ? now[0] >= .5f : g_drawnAt < g_moveUntil;
+    const bool same = g_drawnKind == k && !out.pixels.empty() && !memcmp(now, g_drawn, sizeof now);
+    if (same && (!moves || (seconds - g_drawnAt < .033 && seconds >= g_drawnAt))) return;
+    out.pixels.resize(static_cast<size_t>(kWide) * kTall * 4);
+    Canvas to{out.pixels.data(), std::min(width, kWide), std::min(height, kTall)};
+    if (kind == Kind::Crosshair) DrawCrosshair(to, value, seconds);
+    else if (kind == Kind::Viewmodel) DrawViewmodel(to, value, seconds);
+    else DrawRadar(to, screenWidth, screenHeight, value, seconds);
+    memcpy(g_drawn, now, sizeof now); g_drawnKind = k; g_drawnAt = seconds;
+}
+
+void preview::Forget() {
+    g_weapon = {}; g_radar = {};
+    g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
+}

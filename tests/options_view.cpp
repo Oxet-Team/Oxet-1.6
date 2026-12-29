@@ -91,6 +91,21 @@ void Text(const wchar_t *s, int n) {
 ON(Print, const wchar_t *s, int n) { Text(s, n); return 0; }
 ON(PrintOne, wchar_t c) { Text(&c, 1); return 0; }
 ON(NewTexture, int) { static int n; return ++n; }
+std::vector<std::vector<BYTE>> g_textures(64);
+int g_texture, g_uploads;
+ON(SetPixels, int id, const BYTE *rgba, int w, int h, int, bool) { if (w == 512 && h == 256) { g_textures.at(id).assign(rgba, rgba + w * h * 4); g_uploads++; } return 0; }
+ON(UseTexture, int id) { g_texture = id; return 0; }
+ON(DrawTexture, int x0, int y0, int x1, int y1) {
+    const auto &t = g_textures.at(g_texture);
+    if (t.empty() || x1 - x0 != 512 || y1 - y0 != 256) return 0;
+    for (int y = 0; y < 256; y++) for (int x = 0; x < 512; x++) {
+        const BYTE *p = &t[(y * 512 + x) * 4];
+        g_colour[0] = p[0]; g_colour[1] = p[1]; g_colour[2] = p[2]; g_colour[3] = p[3];
+        const int sx = x + x0 + g_x, sy = y + y0 + g_y;
+        if (p[3] && sx >= g_clip.left && sx < g_clip.right && sy >= g_clip.top && sy < g_clip.bottom) g_pixels[sy * kWide + sx] = p[0] << 16 | p[1] << 8 | p[2];
+    }
+    return 0;
+}
 ON(TextureSize, int, int *w, int *h) { *w = *h = 16; return 0; }
 ON(ScreenSize, int *w, int *h) { *w = kWide; *h = kHigh; return 0; }
 ON(Popup, unsigned p, bool, bool, bool, bool, bool) { g_popups.push_back(p); Virtual(24, g_panels, p, true); return 0; }
@@ -155,7 +170,8 @@ LONG WINAPI Crashed(EXCEPTION_POINTERS *e) {
 }
 
 int main(int argc, char **argv) {
-    SetUnhandledExceptionFilter(Crashed);
+    // Windows hides a crash inside a timer, so catch it before Windows does.
+    AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS *e) -> LONG { return e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || e->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW ? Crashed(e) : EXCEPTION_CONTINUE_SEARCH; });
     if (argc < 3) { puts("options_view <folder with hl.exe> <folder for the pictures>"); return 2; }
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string game = argv[1], out = argv[2];
@@ -166,7 +182,7 @@ int main(int argc, char **argv) {
 
     Fill(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
     const std::pair<int, void *> ours[] = {{4, reinterpret_cast<void *>(Yes1)}, {3, (void *)Root}, {5, (void *)Begin}, {7, (void *)Colour1}, {8, (void *)Colour4}, {9, (void *)Filled}, {10, (void *)Outlined}, {13, (void *)Font},
-        {14, (void *)Ink1}, {15, (void *)Ink4}, {16, (void *)PenTo}, {17, (void *)PenAt}, {18, (void *)Print}, {19, (void *)PrintOne}, {20, (void *)PrintOne}, {28, (void *)TextureSize}, {31, (void *)NewTexture}, {32, (void *)ScreenSize},
+        {14, (void *)Ink1}, {15, (void *)Ink4}, {16, (void *)PenTo}, {17, (void *)PenAt}, {18, (void *)Print}, {19, (void *)PrintOne}, {20, (void *)PrintOne}, {28, (void *)TextureSize}, {26, (void *)SetPixels}, {27, (void *)UseTexture}, {29, (void *)DrawTexture}, {31, (void *)NewTexture}, {32, (void *)ScreenSize},
         {42, (void *)Popup}, {59, (void *)NewFont}, {60, (void *)Glyphs}, {62, (void *)FontTall}, {63, (void *)CharAbc}, {64, (void *)CharWidth}, {65, (void *)TextSize}, {74, (void *)Gone}, {69, (void *)PopupCount}, {70, (void *)PopupAt},
         {71, (void *)PaintChild}, {77, (void *)Solve}, {80, (void *)Workspace}, {30, (void *)Yes1}, {48, (void *)Quiet<0, int, int>}};
     for (auto &o : ours) g_surfaceTable[o.first] = o.second;
@@ -196,6 +212,16 @@ int main(int argc, char **argv) {
     engine.pfnGetCvarFloat = [](char *n) { auto it = g_vars.find(n); return it == g_vars.end() ? 0.f : it->second.value; };
     engine.pfnGetCvarString = [](char *n) { auto it = g_vars.find(n); return it == g_vars.end() ? g_nothing : it->second.string; };
     engine.Cvar_SetValue = [](char *n, float v) { g_vars[n].value = v; };
+    engine.COM_LoadFile = [](char *path, int, int *length) -> byte * {
+        for (const char *folder : {"cstrike\\", "valve\\"}) if (FILE *f = fopen((std::string(folder) + path).c_str(), "rb")) {
+            fseek(f, 0, SEEK_END); const long n = ftell(f); rewind(f);
+            auto *data = static_cast<byte *>(malloc(n + 1)); fread(data, 1, n, f); data[n] = 0; fclose(f);
+            if (length) *length = n;
+            return data;
+        }
+        return nullptr;
+    };
+    engine.COM_FreeFile = [](void *p) { free(p); };
     engine.pfnConsolePrint = [](const char *t) { g_console += t; };
     engine.pfnClientCmd = [](char *t) { g_typed += t; return 1; };
     engine.pfnGetGameDirectory = []() -> const char * { return "cstrike"; };
@@ -245,10 +271,13 @@ int main(int argc, char **argv) {
     if (!dialog) return 1;
     frame(8);
     auto find = [&](const char *name) { return Call<Panel>(0x44100, dialog, name, true); };
+    double painted = 0;   // milliseconds the last picture took
     auto picture = [&](const char *name) {
         frame(4);
         g_clip = {0, 0, kWide, kHigh}; SelectClipRgn(g_dc, nullptr); for (int i = 0; i < kWide * kHigh; i++) g_pixels[i] = 0x202830;
+        LARGE_INTEGER a, b, f; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&a);
         Virtual(41, g_panels, Virtual<unsigned>(0, dialog), true, true);
+        QueryPerformanceCounter(&b); painted = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart;
         SavePicture(out + "\\options_" + name + ".bmp");
     };
     const Panel page = find("OxetPage");
@@ -275,6 +304,33 @@ int main(int argc, char **argv) {
     press();
     for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(v.second.value == before[v.first], (v.first + " keeps its value when nothing was changed").c_str());
     Check(!Virtual<bool>(48, apply), "Apply is grey at first");
+    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar"};
+    // The examples follow what you choose, before Apply.
+    const auto slide = [&](const char *name, float to) { Virtual(134, find(name), static_cast<int>(to * 100), true); };
+    const auto pick = [&](const char *name, int item) { Virtual(207, find(name), *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(find(name)) + 0x154) + 0x204 * item + 0x200)); };
+    const auto example = [&](const char *name) { picture(name); return g_textures; };
+    Call(0x78860, sections, 1);
+    const auto own = example("example_crosshair_own");
+    pick("crosshair_style", 1); slide("crosshair_red", 0); slide("crosshair_green", 255); slide("crosshair_blue", 255); slide("crosshair_size", 12); slide("crosshair_thickness", 2); slide("crosshair_outline", 1);
+    Check(example("example_crosshair") != own, "the crosshair example changes with the sliders");
+    pick("crosshair_style", 2); const auto spread = example("example_spread"); Sleep(700); Check(example("example_spread2") != spread, "a crosshair that spreads moves in its example");
+    Call(0x78860, sections, 2);
+    const auto held = example("example_viewmodel"); Sleep(100); Check(example("example_viewmodel") == held, "the weapon stands still");
+    slide("viewmodel_bob", 2); const auto walking = example("example_walk"); Sleep(200); Check(example("example_walk2") != walking, "it moves for a moment when you change the walking movement");
+    slide("viewmodel_bob", 1); slide("viewmodel_offset_x", -3); slide("viewmodel_offset_z", -2); slide("viewmodel_fov", 70); Sleep(4200); Check(example("example_viewmodel2") != held, "the weapon moves with the sliders");
+    Call(0x78860, sections, 3);
+    pick("radar_style", 1); const auto map = example("example_radar"); Sleep(100); Check(example("example_radar") != map, "the radar turns");
+    slide("radar_x", 100); slide("radar_scale", 2); slide("radar_range", 2048); example("example_radar2");
+    // The time to draw one, without the time this program needs for the rest of the window.
+    for (int part = 1; part < 4; part++) {
+        Call(0x78860, sections, part);
+        const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y"};
+        double changed = 0, still = 0;
+        if (part == 1) pick("crosshair_style", 1);
+        for (int i = 0; i < 10; i++) { slide(move[part], static_cast<float>(i % 5)); picture("example_time"); changed += painted; if (part == 3) Virtual(173, find("radar_rotate"), false); picture("example_time"); still += painted; }
+        printf("%s: %.1f ms to draw the window with a new example, %.1f ms without\n", kNames[part], changed / 10, still / 10);
+    }
+    for (const char *name : {"viewmodel_fov", "viewmodel_offset_x"}) g_vars[name].value = before[name];
     // Move every slider, tick every box and choose the second item of every list.
     std::map<std::string, float> want;
     for (auto &v : g_vars) {

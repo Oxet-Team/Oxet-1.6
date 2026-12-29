@@ -23,37 +23,12 @@ int Whole(const Setting &s) { return static_cast<int>(lroundf(s.Get())); }
 
 struct Box { int x, y, w, h; };
 
-void Fill(int x, int y, int w, int h, int r, int g, int b) {
-    if (w > 0 && h > 0) g_engine->pfnFillRGBABlend(x, y, w, h, r, g, b, Whole(alpha));
+crosshair::Look Chosen() {
+    return {Whole(size), Whole(gap), Whole(thickness), Whole(outline), Whole(dot) != 0, Whole(tee) != 0, Whole(red), Whole(green), Whole(blue), Whole(alpha), Whole(style) == 2};
 }
 
-// centre is the pixel the game itself aims with. gameGap is how far out its own bars are right now.
 void Draw(int centreX, int centreY, int gameGap) {
-    const int thick = Whole(thickness), length = Whole(size), edge = Whole(outline);
-    int space = Whole(gap);
-    if (Whole(style) == 2) space += gameGap - 5;   // the normal gap of 4 lands exactly where the game's bars are
-    if (space < 0) space = 0;
-
-    const int x = centreX - thick / 2, y = centreY - thick / 2;   // the square in the middle
-    Box boxes[5];
-    int count = 0;
-    if (length) {
-        boxes[count++] = {x - space - length, y, length, thick};
-        boxes[count++] = {x + thick + space, y, length, thick};
-        boxes[count++] = {x, y + thick + space, thick, length};
-        if (!Whole(tee)) boxes[count++] = {x, y - space - length, thick, length};
-    }
-    if (Whole(dot)) boxes[count++] = {x, y, thick, thick};
-
-    // Every edge first, so no edge covers a line. Hollow, so a see-through line does not show black beneath.
-    if (edge) for (int i = 0; i < count; i++) {
-        const Box &b = boxes[i];
-        Fill(b.x - edge, b.y - edge, b.w + edge * 2, edge, 0, 0, 0);
-        Fill(b.x - edge, b.y + b.h, b.w + edge * 2, edge, 0, 0, 0);
-        Fill(b.x - edge, b.y, edge, b.h, 0, 0, 0);
-        Fill(b.x + b.w, b.y, edge, b.h, 0, 0, 0);
-    }
-    for (int i = 0; i < count; i++) Fill(boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h, Whole(red), Whole(green), Whole(blue));
+    crosshair::Paint(Chosen(), centreX, centreY, gameGap, [](int x, int y, int w, int h, int r, int g, int b, int a) { g_engine->pfnFillRGBABlend(x, y, w, h, r, g, b, a); });
 }
 
 // ---------- spotting the game's crosshair ----------
@@ -118,6 +93,35 @@ void SetColour() {
     Setting *const parts[] = {&red, &green, &blue};
     for (int i = 0; i < 3; i++) g_engine->Cvar_SetValue(const_cast<char *>(parts[i]->name), value[i]);
 }
+}
+
+void crosshair::Paint(const Look &look, int centreX, int centreY, int gameGap, const Fill &fill) {
+    const auto box = [&](int x, int y, int w, int h, int r, int g, int b) { if (w > 0 && h > 0) fill(x, y, w, h, r, g, b, look.alpha); };
+    const int thick = look.thickness, length = look.size, edge = look.outline;
+    int space = look.gap;
+    if (look.spreads) space += gameGap - 5;   // the normal gap of 4 lands exactly where the game's bars are
+    if (space < 0) space = 0;
+
+    const int x = centreX - thick / 2, y = centreY - thick / 2;   // the square in the middle
+    Box boxes[5];
+    int count = 0;
+    if (length) {
+        boxes[count++] = {x - space - length, y, length, thick};
+        boxes[count++] = {x + thick + space, y, length, thick};
+        boxes[count++] = {x, y + thick + space, thick, length};
+        if (!look.noTop) boxes[count++] = {x, y - space - length, thick, length};
+    }
+    if (look.dot) boxes[count++] = {x, y, thick, thick};
+
+    // Every edge first, so no edge covers a line. Hollow, so a see-through line does not show black beneath.
+    if (edge) for (int i = 0; i < count; i++) {
+        const Box &b = boxes[i];
+        box(b.x - edge, b.y - edge, b.w + edge * 2, edge, 0, 0, 0);
+        box(b.x - edge, b.y + b.h, b.w + edge * 2, edge, 0, 0, 0);
+        box(b.x - edge, b.y, edge, b.h, 0, 0, 0);
+        box(b.x + b.w, b.y, edge, b.h, 0, 0, 0);
+    }
+    for (int i = 0; i < count; i++) box(boxes[i].x, boxes[i].y, boxes[i].w, boxes[i].h, look.red, look.green, look.blue);
 }
 
 void crosshair::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }

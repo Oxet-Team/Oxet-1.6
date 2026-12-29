@@ -2,8 +2,10 @@
 // So Oxet calls the functions the menu uses to build its own tabs. Nothing in that file is changed, but the places of
 // those functions are only right for one exact version of it. With any other version Oxet leaves the menu alone.
 #include "options_tab.h"
+#include "preview.h"
 #include "setting.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -23,12 +25,14 @@ enum : DWORD {
     kCheckChanged = 0x30D60, kCheckReset = 0x30D10, kCheckApply = 0x30CC0,
     kListStart = 0x31350, kListChanged = 0x314B0,
 };
-constexpr DWORD kMainPanel = 0xC3CA4, kDialogTable = 0x9B314;
+constexpr DWORD kMainPanel = 0xC3CA4, kSurface = 0xCA2EC, kDialogTable = 0x9B314;
 constexpr int kDialogHandle = 0xCC, kSliderTouched = 0xB7, kListChosen = 0x168;
 // The same for functions every control has, by their place in its table.
 enum : int {
-    kMessageName = 0, kOnMessage = 15, kDelete = 28, kSetVisible = 29, kPostSignal = 43, kPageReset = 158, kPageApply = 159, kPageSlots = 164,
-    kSheetAddPage = 134, kSetText = 135, kSliderValue = 135, kListAdd = 221,
+    kMessageName = 0, kOnMessage = 15, kDelete = 28, kSetVisible = 29, kPostSignal = 43, kPaint = 107, kPageReset = 158, kPageApply = 159, kPageSlots = 164,
+    kSheetAddPage = 134, kSetText = 135, kSliderValue = 135, kCheckValue = 174, kListAdd = 221,
+    // and what the engine draws with
+    kSetColour = 8, kSetPixels = 26, kSetTexture = 27, kDrawTexture = 29, kNewTexture = 31, kScreenSize = 32,
 };
 
 using Panel = void *;
@@ -50,7 +54,20 @@ struct Control {
     const char *choices[3];   // for a list: 0, 1, 2, ...
     int first;                // the number of the first choice
 };
-const char *const kSections[] = {"Video", "Crosshair", "Viewmodel", "Radar"};
+// Where things go in each part, in the menu's pixels. An example is a picture of what your choices look like.
+struct Section {
+    const char *name;
+    int left[2], top[2], width, step;
+    bool hasExample = false;
+    preview::Kind example{};
+    int x = 0, y = 0, w = 0, h = 0;
+};
+const Section kSections[] = {
+    {"Video", {20, 258}, {8, 8}, 216, 46},
+    {"Crosshair", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Crosshair, 326, 12, 196, 196},
+    {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
+    {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
+};
 const Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
     {0, 0, Kind::List, "rt_quality", "Quality", 0, {"Fast", "Best, much slower"}, 1},
@@ -60,7 +77,7 @@ const Control kControls[] = {
     {0, 1, Kind::Check, "firstperson_body", "See your own body"},
     {0, 1, Kind::Slider, "firstperson_body_back", "Body distance behind your eyes"},
 
-    {1, 0, Kind::List, "crosshair_style", "Crosshair", 0, {"The game's own", "Oxet, stands still", "Oxet, spreads as you move"}},
+    {1, 0, Kind::List, "crosshair_style", "Crosshair", 0, {"The game's own", "Oxet, stands still", "Oxet, spreads out"}},
     {1, 0, Kind::Slider, "crosshair_size", "Length"},
     {1, 0, Kind::Slider, "crosshair_gap", "Gap"},
     {1, 0, Kind::Slider, "crosshair_thickness", "Thickness"},
@@ -75,25 +92,28 @@ const Control kControls[] = {
     {2, 0, Kind::Slider, "viewmodel_offset_x", "Left or right", 1},
     {2, 0, Kind::Slider, "viewmodel_offset_y", "Back or forward", 1},
     {2, 0, Kind::Slider, "viewmodel_offset_z", "Down or up", 1},
-    {2, 1, Kind::Slider, "viewmodel_fov", "Viewmodel field of view"},
-    {2, 1, Kind::Slider, "viewmodel_bob", "Movement when walking", 1},
-    {2, 1, Kind::Slider, "viewmodel_sway", "Sway when turning", 1},
+    {2, 0, Kind::Slider, "viewmodel_fov", "Viewmodel field of view"},
+    {2, 0, Kind::Slider, "viewmodel_bob", "Walking movement", 1},
+    {2, 0, Kind::Slider, "viewmodel_sway", "Sway when turning", 1},
 
     {3, 0, Kind::List, "radar_style", "Radar", 0, {"The game's own", "Oxet, shows the map"}},
     {3, 0, Kind::Slider, "radar_scale", "Size", 1},
-    {3, 0, Kind::Slider, "radar_range", "How much of the map it shows"},
+    {3, 0, Kind::Slider, "radar_range", "Distance shown"},
     {3, 0, Kind::Slider, "radar_alpha", "Opacity"},
-    {3, 1, Kind::Slider, "radar_x", "Place, left to right"},
-    {3, 1, Kind::Slider, "radar_y", "Place, top to bottom"},
+    {3, 0, Kind::Slider, "radar_x", "Place, left to right"},
+    {3, 0, Kind::Slider, "radar_y", "Place, top to bottom"},
     {3, 1, Kind::Check, "radar_rotate", "Turns with you"},
     {3, 1, Kind::Check, "radar_round", "Round"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
 // What exists while the window is open. All of it belongs to the menu, which deletes it with the window.
-Panel g_page, g_sections[kPages], g_controls[kCount], g_labels[kCount];
+Panel g_page, g_sections[kPages], g_examples[kPages], g_captions[kPages], g_controls[kCount], g_labels[kCount];
 void **g_pageTable;                                      // the menu's own page functions
-void *g_outerTable[kPageSlots], *g_innerTable[kPageSlots];   // the same, with ours in a few places
+// The same, with ours in a few places. The menu also looks at the entry just before the first, so that one comes along.
+struct Table { void *before, *slots[kPageSlots]; } g_outer, g_inner, g_example;
+preview::Picture g_picture;
+int g_texture;   // the engine's number for it
 
 float Shown(int i) { return Virtual<int>(kSliderValue, g_controls[i]) / 100.f; }
 float Rounded(int i) { const float p = powf(10, static_cast<float>(kControls[i].decimals)); return roundf(Shown(i) * p) / p; }
@@ -105,6 +125,29 @@ void WriteLabels() {
         const float v = Rounded(i);
         snprintf(text, sizeof text, "%s: %.*f", kControls[i].text, kControls[i].decimals, v == 0 ? 0.f : v);
         Virtual(kSetText, g_labels[i], static_cast<const char *>(text));
+    }
+}
+
+// What the player has chosen for a setting, saved or not.
+float Chosen(const char *name) {
+    const Setting *s = Setting::Find(name);
+    for (int i = 0; i < kCount; i++) {
+        if (!g_controls[i] || strcmp(kControls[i].setting, name)) continue;
+        if (kControls[i].kind == Kind::Slider) return Rounded(i);
+        if (kControls[i].kind == Kind::Check) return Virtual<bool>(kCheckValue, g_controls[i]) ? 1.f : 0.f;
+        return static_cast<float>(At<int>(g_controls[i], kListChosen) + kControls[i].first);
+    }
+    return s ? s->Get() : 0;
+}
+
+void WriteCaptions() {
+    for (int s = 0; s < kPages; s++) {
+        if (!g_captions[s]) continue;
+        const char *text = "";
+        if (s == 1) text = Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
+        if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
+        if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
+        Virtual(kSetText, g_captions[s], text);
     }
 }
 
@@ -125,6 +168,7 @@ void Load() {
         }
     }
     WriteLabels();
+    WriteCaptions();
 }
 
 void Save() {
@@ -148,6 +192,7 @@ void __fastcall OnMessage(Panel self, void *, Panel message, unsigned from) {
     if (g_page && name && !_stricmp(name, "SliderMoved")) WriteLabels();
     if (g_page && name && !_stricmp(name, "ControlModified")) {
         WriteLabels();
+        WriteCaptions();
         bool any = false;
         for (int i = 0; i < kCount; i++) any |= Changed(i);
         void *memory = any ? reinterpret_cast<void *(__cdecl *)(size_t)>(g_menu + kNewMessage)(0x18) : nullptr;
@@ -156,8 +201,29 @@ void __fastcall OnMessage(Panel self, void *, Panel message, unsigned from) {
     }
     reinterpret_cast<void(__thiscall *)(Panel, Panel, unsigned)>(g_pageTable[kOnMessage])(self, message, from);
 }
+// The menu asks an example to paint itself, many times a second.
+void __fastcall OnPaint(Panel self, void *) {
+    const Panel surface = *reinterpret_cast<Panel *>(g_menu + kSurface);
+    if (!g_page || !surface) return;
+    for (int s = 0; s < kPages; s++) {
+        if (g_examples[s] != self) continue;
+        int w, h, screenWidth = 0, screenHeight = 0;
+        Call(kGetSize, self, &w, &h);
+        Virtual(kScreenSize, surface, &screenWidth, &screenHeight);
+        preview::Draw(kSections[s].example, w, h, screenWidth, screenHeight, Chosen, GetTickCount64() / 1000., g_picture);
+        if (!g_texture) g_texture = Virtual<int>(kNewTexture, surface, false);
+        // Handed over every time, because the engine forgets its pictures when the game changes to another size.
+        Virtual(kSetPixels, surface, g_texture, static_cast<const uint8_t *>(g_picture.pixels.data()), preview::kWide, preview::kTall, 0, true);
+        Virtual(kSetTexture, surface, g_texture);
+        Virtual(kSetColour, surface, 255, 255, 255, 255);
+        Virtual(kDrawTexture, surface, 0, 0, preview::kWide, preview::kTall);   // the panel cuts off the empty rest
+    }
+}
 void LetGo() {
     if (g_page) At<void **>(g_page, 0) = g_pageTable;
+    for (Panel &p : g_examples) if (p) { At<void **>(p, 0) = g_pageTable; p = nullptr; }
+    for (Panel &p : g_captions) p = nullptr;
+    preview::Forget();
     for (Panel &p : g_sections) if (p) { At<void **>(p, 0) = g_pageTable; p = nullptr; }
     for (int i = 0; i < kCount; i++) g_controls[i] = g_labels[i] = nullptr;
     g_page = nullptr;
@@ -167,42 +233,46 @@ Panel __fastcall OnDelete(Panel self, void *, unsigned flags) {
     return Virtual<Panel>(kDelete, self, flags);
 }
 
-Panel MakePage(Panel parent, const char *name, void **table) {
+Panel MakePage(Panel parent, const char *name, Table &table) {
     const Panel page = Make(kPage, 0x100, parent, name, false);
     if (!page) return nullptr;
     if (!g_pageTable) {
         g_pageTable = At<void **>(page, 0);
-        memcpy(g_outerTable, g_pageTable, sizeof g_outerTable);
-        g_outerTable[kDelete] = reinterpret_cast<void *>(OnDelete);
-        memcpy(g_innerTable, g_pageTable, sizeof g_innerTable);
-        g_innerTable[kOnMessage] = reinterpret_cast<void *>(OnMessage);
-        g_outerTable[kPageReset] = reinterpret_cast<void *>(OnReset);
-        g_outerTable[kPageApply] = reinterpret_cast<void *>(OnApply);
+        for (Table *t : {&g_outer, &g_inner, &g_example}) memcpy(t, g_pageTable - 1, sizeof *t);
+        g_outer.slots[kDelete] = reinterpret_cast<void *>(OnDelete);
+        g_outer.slots[kPageReset] = reinterpret_cast<void *>(OnReset);
+        g_outer.slots[kPageApply] = reinterpret_cast<void *>(OnApply);
+        g_inner.slots[kOnMessage] = reinterpret_cast<void *>(OnMessage);
+        g_example.slots[kPaint] = reinterpret_cast<void *>(OnPaint);
     }
-    At<void **>(page, 0) = table;
+    At<void **>(page, 0) = table.slots;
     return page;
 }
 
 void AddTab(Panel dialog) {
-    constexpr int kExtra = 64, kColumn = 238, kWidth = 216;
+    constexpr int kExtra = 64;
     int x, y, w, h;
     Call(kGetPos, dialog, &x, &y); Call(kGetSize, dialog, &w, &h);
     Call(kSetBounds, dialog, x - kExtra / 2, y, w + kExtra, h);   // room for one more tab
 
-    g_page = MakePage(dialog, "OxetPage", g_outerTable);
+    g_page = MakePage(dialog, "OxetPage", g_outer);
     const Panel sheet = g_page ? Make(kSheet, 0xAC, g_page, "OxetSections") : nullptr;
     if (!sheet) return;
     Call(kSetBounds, sheet, 12, 10, w + kExtra - 40, h - 100);
+    int screenWidth = 4, screenHeight = 3;
+    if (const Panel surface = *reinterpret_cast<Panel *>(g_menu + kSurface)) Virtual(kScreenSize, surface, &screenWidth, &screenHeight);
     for (int s = 0; s < kPages; s++) {
-        g_sections[s] = MakePage(sheet, kSections[s], g_innerTable);
+        const Section &part = kSections[s];
+        g_sections[s] = MakePage(sheet, part.name, g_inner);
         if (!g_sections[s]) continue;
-        int down[2] = {8, 8};
+        int down[2] = {part.top[0], part.top[1]};
+        const int kWidth = part.width;
         for (int i = 0; i < kCount; i++) {
             const Control &c = kControls[i];
             const Setting *setting = Setting::Find(c.setting);
             if (c.section != s || !setting) continue;
             const Panel parent = g_sections[s];
-            const int left = 20 + c.column * kColumn;
+            const int left = part.left[c.column];
             int &top = down[c.column];
             if (c.kind == Kind::Check) {
                 g_controls[i] = Make(kCheck, 0x134, parent, c.setting, c.text, c.setting);
@@ -225,9 +295,17 @@ void AddTab(Panel dialog) {
                     Call(kSetBounds, g_controls[i], left, top + 19, kWidth - 16, 22);
                 }
             }
-            top += 46;
+            top += part.step;
         }
-        Virtual(kSheetAddPage, sheet, g_sections[s], kSections[s]);
+        if (part.hasExample) {
+            const int tall = part.h ? part.h : std::min(preview::kTall - 20, part.w * std::max(screenHeight, 1) / std::max(screenWidth, 1));
+            g_examples[s] = MakePage(g_sections[s], "Example", g_example);
+            if (g_examples[s]) Call(kSetBounds, g_examples[s], part.x, part.y, part.w, tall);
+            g_captions[s] = Make(kLabel, 0xBC, g_sections[s], "", "");
+            // Under the picture, or for the radar in the free corner to the right of it.
+            if (g_captions[s]) { if (s == 3) Call(kSetBounds, g_captions[s], 330, 218, 192, 34); else Call(kSetBounds, g_captions[s], part.x, part.y + tall + 4, part.w, 34); }
+        }
+        Virtual(kSheetAddPage, sheet, g_sections[s], part.name);
     }
     Load();
     Call(kDialogAddPage, dialog, g_page, "Oxet");
@@ -249,7 +327,7 @@ BYTE *FindMenu() {
 void CALLBACK OnTimer(HWND, UINT, UINT_PTR, DWORD) { options_tab::Look(); }
 }
 
-void options_tab::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
+void options_tab::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; preview::SetEngine(engine); }
 void options_tab::Start() {
     if (!g_timer) g_timer = SetTimer(nullptr, 0, 15, OnTimer);
 }

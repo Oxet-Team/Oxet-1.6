@@ -2,11 +2,11 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.6.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.7.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
-Open Options and choose the **Oxet** tab. It has four parts: Video (ray tracing and your own body), Crosshair, Viewmodel and Radar. Press Apply to see a change. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+Open Options and choose the **Oxet** tab. It has four parts: Video (ray tracing and your own body), Crosshair, Viewmodel and Radar. Crosshair, Viewmodel and Radar have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
 
 The same settings are console commands:
 
@@ -23,6 +23,7 @@ The same settings are console commands:
 ## How it works
 
 - **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
+- **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair example uses the same code as the real one.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
 - **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.

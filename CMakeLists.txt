@@ -20,7 +20,7 @@ target_include_directories(sdk INTERFACE src)
 target_compile_definitions(sdk INTERFACE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(sdk INTERFACE /W4 /external:W0 /utf-8 /permissive-)
 
-add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/radar.cpp src/radar_map.cpp src/options_tab.cpp src/client.def)
+add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/radar.cpp src/radar_map.cpp src/options_tab.cpp src/preview.cpp src/client.def)
 target_link_libraries(client PRIVATE sdk user32)
 
 # A pretend game: a stand-in for Valve's file plus a program that calls Oxet the way the engine does.
