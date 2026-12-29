@@ -9,7 +9,7 @@ The first plan was too much at once. We build one small group of console command
 
 | Step | Commands | State |
 |---|---|---|
-| 1 | Viewmodel position: offset, size, bob, sway | Built. Passes its tests. Not tried in the game yet |
+| 1 | Viewmodel position: offset, size, bob, sway | Built. Loads in the game. Being tried in play |
 | 2 | Crosshair: size, gap, thickness, colour | Next, once step 1 works in the game |
 | 3 | Chosen after step 2 | |
 
@@ -68,7 +68,7 @@ It is client-only, works on ordinary servers, and supports older 1.6 versions as
 
 Oxet changes a DLL, so **nobody can promise it is ban-proof**, even with purely cosmetic features. What we do about it:
 
-1. Install only into a separate copy of the game, never into Steam's folder. The installer refuses otherwise.
+1. Change one file only, `client.dll`, and keep the original beside it. Installing into Steam's folder is allowed (decided 2026-12-29), so `-insecure` is what keeps testing off VAC servers.
 2. Develop and test with `-insecure` on a local server.
 3. Do not patch the engine in memory in version 1.
 4. Publish the source, and show the risk clearly before installation.
@@ -190,7 +190,7 @@ Each one ends with something you can run and judge.
 | # | Milestone | Done when |
 |---|---|---|
 | 0a | Interface mockup | Every screen can be clicked through in a browser and you are happy with it |
-| 0 | Safe test setup | A separate game copy runs our test build with `-insecure`, and Steam's folder is unchanged |
+| 0 | Safe test setup | The game runs our test build with `-insecure`, and only `client.dll` differs from the original |
 | 1 | Invisible wrapper | The game plays exactly as normal through our DLL, on both Steam builds |
 | 2 | Settings and menu | The menu opens in-game, a setting changes live and survives a restart |
 | 3 | Crosshair and view | Crosshair editor, weapon view and widescreen FOV work |

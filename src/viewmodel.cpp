@@ -142,7 +142,8 @@ void viewmodel::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
 void viewmodel::Register() {
     // FCVAR_ARCHIVE makes the game save the value in config.cfg by itself.
     for (Setting *s : kAll) s->cvar = g_engine->pfnRegisterVariable(const_cast<char *>(s->name), const_cast<char *>(s->standard), FCVAR_ARCHIVE);
-    g_engine->pfnAddCommand(const_cast<char *>("viewmodel"), ShowSettings);
+    // Not plain "viewmodel": the engine already has a command with that name.
+    g_engine->pfnAddCommand(const_cast<char *>("viewmodel_help"), ShowSettings);
     g_engine->pfnAddCommand(const_cast<char *>("viewmodel_reset"), ResetSettings);
 }
 

@@ -2,11 +2,11 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks through console commands. It works on ordinary servers.
 
-Current stage: version 0.1.0, viewmodel position. It passes its own tests but **has not been run in the real game yet**.
+Current stage: version 0.1.1, viewmodel position. It loads in the real game. The commands pass their own tests and are now being tried in play.
 
 ## Commands
 
-Type `viewmodel` in the console to see these with their current values. The game saves them by itself, and they work in config files and key binds.
+Type `viewmodel_help` in the console to see these with their current values. The game saves them by itself, and they work in config files and key binds.
 
 | Command | What it does | Range | Normal |
 |---|---|---|---|
@@ -22,7 +22,7 @@ Type `viewmodel` in the console to see these with their current values. The game
 
 ## VAC
 
-Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. Use a separate copy of the game and start it with `-insecure` while testing. The installer refuses to touch Steam's own folder.
+Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. Start the game with `-insecure`, which keeps it off VAC servers, and remove Oxet before playing on them.
 
 ## Build and install
 
@@ -33,10 +33,10 @@ Needs Visual Studio 2026 with C++ tools. Run these in its Developer PowerShell:
 cmake --preset default
 cmake --build --preset default
 ctest --preset default
-./tools/install.ps1 -Game "D:\Games\CS-Oxet"
+./tools/install.ps1 -Game "C:\Program Files (x86)\Steam\steamapps\common\Half-Life"
 ```
 
-Add `-Remove` to the last one to put the original file back.
+The installer changes one file, `client.dll`, and keeps the original beside it as `client_orig.dll`. Add `-Remove` to put it back.
 
 ## More
 

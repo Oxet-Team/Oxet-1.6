@@ -2,7 +2,7 @@
 #include "original.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.1.0"
+#define OXET_VERSION "0.1.1"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -21,7 +21,7 @@ extern "C" void Oxet_HUD_Init() {
     original::LoadOriginal();
     original::HudInit();
     viewmodel::Register();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) { viewmodel::CalcRefdef(params); }

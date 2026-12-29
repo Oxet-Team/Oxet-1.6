@@ -22,7 +22,9 @@ cl_entity_t g_view, g_other, *g_current = &g_view;
 cvar_t *Register(char *name, char *value, int flags) { cvar_t &c = g_vars[name]; c.name = name; c.string = value; c.flags = flags; c.value = static_cast<float>(atof(value)); return &c; }
 cvar_t *Pointer(const char *name) { auto it = g_vars.find(name); return it == g_vars.end() ? nullptr : &it->second; }
 void SetValue(char *name, float value) { g_vars.at(name).value = value; }
-int AddCommand(char *name, void (*run)()) { g_commands[name] = run; return 1; }
+bool g_clash;
+// The real engine has its own "viewmodel" command, and refuses a second one with the same name.
+int AddCommand(char *name, void (*run)()) { if (!strcmp(name, "viewmodel") || g_commands.count(name)) { g_clash = true; return 0; } g_commands[name] = run; return 1; }
 void Print(const char *text) { g_console += text; }
 cl_entity_t *View() { return &g_view; }
 cl_entity_t *Current() { return g_current; }
@@ -143,8 +145,9 @@ int main() {
     Check(At(flash, 130, -4 * bigger, 17 - 2 * bigger), "the muzzle flash follows the resized barrel");
     Check(At(g_view.attachment[0], 130, -4, 15), "and the real barrel position is left alone");
 
-    g_console.clear(); g_commands.at("viewmodel")();
-    for (auto *n : names) Check(g_console.find(n) != std::string::npos, "viewmodel lists every setting");
+    Check(!g_clash, "no command clashes with one of the game's own");
+    g_console.clear(); if (g_commands.count("viewmodel_help")) g_commands["viewmodel_help"]();
+    for (auto *n : names) Check(g_console.find(n) != std::string::npos, "viewmodel_help lists every setting");
     puts(g_console.c_str());
     g_commands.at("viewmodel_reset")();
     Check(g_vars["viewmodel_fov"].value == 90 && g_vars["viewmodel_bob"].value == 1, "viewmodel_reset restores the normal values");
