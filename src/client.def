@@ -10,7 +10,7 @@ EXPORTS
   HUD_AddEntity = Forward_HUD_AddEntity
   HUD_ChatInputPosition = Forward_HUD_ChatInputPosition
   HUD_ConnectionlessPacket = Forward_HUD_ConnectionlessPacket
-  HUD_CreateEntities = Forward_HUD_CreateEntities
+  HUD_CreateEntities = Oxet_HUD_CreateEntities
   HUD_DirectorMessage = Forward_HUD_DirectorMessage
   HUD_DrawNormalTriangles = Oxet_HUD_DrawNormalTriangles
   HUD_DrawTransparentTriangles = Forward_HUD_DrawTransparentTriangles

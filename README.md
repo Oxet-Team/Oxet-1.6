@@ -39,6 +39,20 @@ Players, weapons, doors and see-through textures do not appear in reflections an
 
 `rt_view` draws a real map outside the game and saves before and after pictures. Run it without arguments to see how.
 
+## Your own body (only on the Zaki's-Shenanigans branch)
+
+Look down and see your torso, legs and feet. Off until you type `firstperson_body 1`.
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `firstperson_body` | On or off | 0 or 1 | 0 |
+| `firstperson_body_back` | How far the body sits behind your eyes | 0 to 32 | 10 |
+| `firstperson_help` | Lists these | | |
+
+It uses the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always. Needs OpenGL mode.
+
+`body_view` draws this outside the game from a player model file.
+
 ## VAC
 
 Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. Start the game with `-insecure`, which keeps it off VAC servers, and remove Oxet before playing on them.

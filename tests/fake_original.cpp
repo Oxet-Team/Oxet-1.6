@@ -28,7 +28,10 @@ EXPORT void V_CalcRefdef(ref_params_t *p) {
 }
 EXPORT int g_triangles = 0;
 EXPORT void HUD_DrawNormalTriangles() { g_triangles++; }
-EXPORT int CL_IsThirdPerson() { return 42; }
+EXPORT int g_third = 42;
+EXPORT int CL_IsThirdPerson() { return g_third; }
+EXPORT int g_created = 0;
+EXPORT void HUD_CreateEntities() { g_created++; }
 // Arguments of mixed sizes, to prove the forwarders pass the stack on untouched.
 EXPORT void HUD_PostRunCmd(local_state_s *a, local_state_s *b, usercmd_s *c, int d, double e, unsigned f) { *reinterpret_cast<double *>(a) = reinterpret_cast<int>(b) + reinterpret_cast<int>(c) + d + e + f; }
 EXPORT float g_flash[3]{};
@@ -37,8 +40,12 @@ EXPORT void HUD_StudioEvent(const mstudioevent_s *, const cl_entity_t *entity) {
 EXPORT float g_projection[16]{};
 void(APIENTRY *g_getFloat)(unsigned, float *);
 int Draw(int) { if (g_getFloat) g_getFloat(0x0BA7, g_projection); return 7; }
-r_studio_interface_t g_studio{1, Draw, nullptr};
-EXPORT int HUD_GetStudioModelInterface(int, r_studio_interface_t **out, engine_studio_api_t *) {
+engine_studio_api_t g_api;
+EXPORT int g_weapon = -1;
+int DrawPlayer(int, entity_state_s *state) { g_weapon = state->weaponmodel; g_api.SetupRenderer(0); return 8; }
+r_studio_interface_t g_studio{1, Draw, DrawPlayer};
+EXPORT int HUD_GetStudioModelInterface(int, r_studio_interface_t **out, engine_studio_api_t *api) {
+    g_api = *api;
     g_getFloat = reinterpret_cast<decltype(g_getFloat)>(GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "glGetFloatv"));
     *out = &g_studio;
     return 1;
@@ -47,5 +54,5 @@ EXPORT void F(void *list) {
     auto *f = static_cast<cldll_func_t *>(list);
     memset(f, 0, sizeof *f);
     f->pInitFunc = Initialize; f->pHudInitFunc = HUD_Init; f->pCalcRefdef = V_CalcRefdef; f->pCL_IsThirdPerson = CL_IsThirdPerson;
-    f->pDrawNormalTriangles = HUD_DrawNormalTriangles; f->pStudioEvent = HUD_StudioEvent; f->pStudioInterface = HUD_GetStudioModelInterface;
+    f->pDrawNormalTriangles = HUD_DrawNormalTriangles; f->pCreateEntities = HUD_CreateEntities; f->pStudioEvent = HUD_StudioEvent; f->pStudioInterface = HUD_GetStudioModelInterface;
 }

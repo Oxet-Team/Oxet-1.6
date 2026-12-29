@@ -19,4 +19,6 @@ extern CalcRefdefFn CalcRefdef;
 extern StudioEventFn StudioEvent;
 extern StudioInterfaceFn StudioInterface;
 extern HudInitFn DrawNormalTriangles;
+extern HudInitFn CreateEntities;
+extern int (*IsThirdPerson)();
 }

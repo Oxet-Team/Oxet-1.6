@@ -29,6 +29,9 @@ void Print(const char *text) { g_console += text; }
 cl_entity_t *View() { return &g_view; }
 cl_entity_t *Current() { return g_current; }
 int Hardware() { return 1; }
+int g_added, g_renderers;
+cl_entity_t g_me;
+model_s g_model;
 
 void MakeGl() {
     HWND w = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
@@ -67,6 +70,7 @@ int main() {
     engine.pfnRegisterVariable = Register; engine.pfnGetCvarPointer = Pointer; engine.Cvar_SetValue = SetValue;
     engine.pfnAddCommand = reinterpret_cast<decltype(engine.pfnAddCommand)>(AddCommand);
     engine.pfnConsolePrint = Print; engine.GetViewModel = View;
+    engine.GetLocalPlayer = [] { return &g_me; }; engine.CL_CreateVisibleEntity = [](int, cl_entity_s *) { return ++g_added; };
     Check(f.pInitFunc(&engine, CLDLL_INTERFACE_VERSION) == 1, "Initialize returns the original's answer");
     f.pHudInitFunc();
     const char *names[] = {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"};
@@ -124,7 +128,7 @@ int main() {
     Check(At(g_view.angles, 0, 0, 0), "sway 0 is off");
 
     engine_studio_api_t studio{};
-    studio.GetCurrentEntity = Current; studio.IsHardware = Hardware;
+    studio.GetCurrentEntity = Current; studio.IsHardware = Hardware; studio.SetupRenderer = [](int) { g_renderers++; };
     r_studio_interface_t *draw = nullptr;
     Check(f.pStudioInterface(1, &draw, &studio) == 1 && draw, "the drawing interface is passed on");
     auto projection = reinterpret_cast<float *>(GetProcAddress(orig, "g_projection"));
@@ -149,6 +153,17 @@ int main() {
     Check(At(g_view.attachment[0], 130, -4, 15), "and the real barrel position is left alone");
 
     Check(!g_clash, "no command clashes with one of the game's own");
+    auto &third = *reinterpret_cast<int *>(GetProcAddress(orig, "g_third")); auto &weapon = *reinterpret_cast<int *>(GetProcAddress(orig, "g_weapon"));
+    g_me.player = 1; g_me.model = &g_model; p.health = 100; third = 0; frame();
+    f.pCreateEntities(); Check(g_added == 0 && *reinterpret_cast<int *>(GetProcAddress(orig, "g_created")) == 1, "the body starts off, and the original still adds its own things");
+    set("firstperson_body", 1); f.pCreateEntities(); Check(g_added == 1, "firstperson_body 1 draws you");
+    third = 1; f.pCreateEntities(); third = 0; Check(g_added == 1, "but not in third person, where the game already does");
+    p.health = 0; frame(); f.pCreateEntities(); p.health = 100; frame(); Check(g_added == 1, "and not when dead");
+    entity_state_t state{}; state.weaponmodel = 5; g_current = &g_me;
+    Check(draw->StudioDrawPlayer(STUDIO_RENDER, &state) == 8 && weapon == 0 && state.weaponmodel == 5 && g_renderers == 1, "your body is drawn without a second gun");
+    g_current = &g_other; draw->StudioDrawPlayer(STUDIO_RENDER, &state); Check(weapon == 5, "other players keep theirs");
+    g_current = &g_view;
+
     g_console.clear(); if (g_commands.count("viewmodel_help")) g_commands["viewmodel_help"]();
     for (auto *n : names) Check(g_console.find(n) != std::string::npos, "viewmodel_help lists every setting");
     puts(g_console.c_str());

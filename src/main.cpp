@@ -1,9 +1,10 @@
 // The functions Oxet steps into. Everything else goes straight to the original, see original.cpp.
 #include "original.h"
+#include "body.h"
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.2.0-zaki"
+#define OXET_VERSION "0.3.0-zaki"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -16,6 +17,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     g_engine = engine;
     viewmodel::SetEngine(engine);
     raytracing::SetEngine(engine);
+    body::SetEngine(engine);
     return original::Initialize(engine, version);
 }
 
@@ -24,10 +26,20 @@ extern "C" void Oxet_HUD_Init() {
     original::HudInit();
     viewmodel::Register();
     raytracing::Register();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help or rt_help to see its commands.\n");
+    body::Register();
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help, rt_help or firstperson_help to see its commands.\n");
 }
 
-extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) { viewmodel::CalcRefdef(params); }
+extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
+    viewmodel::CalcRefdef(params);
+    body::CalcRefdef(params);
+}
+
+extern "C" void Oxet_HUD_CreateEntities() {
+    original::LoadOriginal();
+    if (original::CreateEntities) original::CreateEntities();
+    body::CreateEntities();
+}
 
 // The map and the solid models are on screen now. Smoke and glass come after, so they stay on top.
 extern "C" void Oxet_HUD_DrawNormalTriangles() {
@@ -40,8 +52,11 @@ extern "C" void Oxet_HUD_StudioEvent(const mstudioevent_s *event, const cl_entit
 
 extern "C" int Oxet_HUD_GetStudioModelInterface(int version, r_studio_interface_t **interface_, engine_studio_api_t *studio) {
     original::LoadOriginal();
-    const int ok = original::StudioInterface ? original::StudioInterface(version, interface_, studio) : 0;
-    if (ok) viewmodel::HookStudio(interface_, studio);
+    const int ok = original::StudioInterface ? original::StudioInterface(version, interface_, body::WrapStudio(studio)) : 0;
+    if (ok) {
+        viewmodel::HookStudio(interface_, studio);
+        body::HookStudio(interface_);
+    }
     return ok;
 }
 
@@ -55,6 +70,7 @@ extern "C" void Oxet_F(void *list) {
     f->pHudInitFunc = Oxet_HUD_Init;
     f->pCalcRefdef = Oxet_V_CalcRefdef;
     f->pDrawNormalTriangles = Oxet_HUD_DrawNormalTriangles;
+    f->pCreateEntities = Oxet_HUD_CreateEntities;
     f->pStudioEvent = Oxet_HUD_StudioEvent;
     f->pStudioInterface = Oxet_HUD_GetStudioModelInterface;
 }
