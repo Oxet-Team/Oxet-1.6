@@ -2,7 +2,7 @@
 
 Every console command in Oxet: the ones that work now, then the ones we plan to add.
 
-Open the console and type a name and a number, for example `crosshair_size 6`. The game saves your settings by itself. They also work in config files and key binds.
+Open the console and type a name and a number, for example `crosshair_size 6`. The game saves your settings by itself. Every setting under "Working now" is also in the game's Options window, in the Oxet tab. They also work in config files and key binds.
 
 ## Working now
 

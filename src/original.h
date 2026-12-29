@@ -20,5 +20,6 @@ extern StudioEventFn StudioEvent;
 extern StudioInterfaceFn StudioInterface;
 extern HudInitFn DrawNormalTriangles;
 extern HudInitFn CreateEntities;
+extern HudInitFn HudShutdown;
 extern int (*IsThirdPerson)();
 }

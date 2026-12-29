@@ -18,7 +18,7 @@ The first plan was too much at once. We build one small group of console command
 
 All commands, built and planned, are in [COMMANDS.md](COMMANDS.md).
 
-Menus, the HUD editor and the interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
+Settings are also in an Oxet tab in the game's Options window. The HUD editor and Oxet's own interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
 
 ## 1. What we are making
 
@@ -228,6 +228,7 @@ Private repository for now. It holds this plan, the mockup, our source, the buil
 
 - Approach A, the wrapper.
 - Restart: console commands first, in small steps. The interface comes later.
+- Settings go in one separate Oxet tab in the game's own Options window for now. The old crosshair settings leave the Multiplayer tab.
 - It is called viewmodel position, not weapon position.
 - Name: Oxet 1.6. GitHub: private for now.
 - A mockup of the whole interface comes first: main menu, server browser, settings, in-match HUD and everything between.

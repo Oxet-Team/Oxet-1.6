@@ -1,0 +1,318 @@
+// Opens the game's own Options window outside the game, with Oxet's tab in it. Presses its controls and saves pictures.
+//   options_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <folder for the pictures>
+// It loads the game's real menu files (GameUI.dll, vgui2.dll, FileSystem_Stdio.dll) and stands in for the engine that draws them.
+// Pictures such as icons are left out, and nothing in the game's folder is changed.
+#include "sdk.h"
+#include "FileSystem.h"
+#include "ivoicetweak.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+using Panel = void *;
+int g_failed, g_checks;
+void Check(bool ok, const char *what) { g_checks++; if (!ok) g_failed++; printf("%s  %s\n", ok ? "ok    " : "FAILED", what); fflush(stdout); }
+BYTE *g_menu;
+template <class R = void, class... A> R Call(DWORD place, Panel self, A... a) { return reinterpret_cast<R(__thiscall *)(Panel, A...)>(g_menu + place)(self, a...); }
+template <class R = void, class... A> R Virtual(int slot, Panel self, A... a) { return (*reinterpret_cast<R(__thiscall ***)(Panel, A...)>(self))[slot](self, a...); }
+
+// The engine's side of the console.
+std::map<std::string, cvar_t> g_vars;
+std::string g_console, g_typed;
+cvar_t *Register(char *name, char *value, int flags) { cvar_t &c = g_vars[name]; c.name = name; c.string = value; c.flags = flags; c.value = static_cast<float>(atof(value)); return &c; }
+char g_nothing[4096];
+
+// A list of functions that do nothing, each taking the right number of arguments off the stack.
+template <int Slot, class... A> int __fastcall Quiet(void *, void *, A...) { return 0; }
+template <int Slot, size_t... N> void *Pick(int count, std::index_sequence<N...>) {
+    void *all[] = {[]<size_t... M>(std::index_sequence<M...>) { return reinterpret_cast<void *>(&Quiet<Slot, decltype((void)M, 0)...>); }(std::make_index_sequence<N>{})...};
+    return all[count];
+}
+template <size_t... S> void Fill(void **table, const char *counts, std::index_sequence<S...>) {
+    ((table[S] = Pick<static_cast<int>(S)>(counts[S] - '0', std::make_index_sequence<10>{})), ...);
+}
+void *g_surfaceTable[109], *g_funcsTable[10];
+void **g_surface = g_surfaceTable, **g_funcs = g_funcsTable;
+
+// The screen: 800x600, painted with Windows' own text and boxes.
+constexpr int kWide = 800, kHigh = 600;
+HDC g_dc;
+DWORD *g_pixels;
+int g_x, g_y, g_penX, g_penY;
+RECT g_clip;
+BYTE g_colour[4], g_ink[4];
+std::vector<HFONT> g_fonts{nullptr};
+std::vector<bool> g_symbols{false};   // Marlett, the font with the ticks and arrows
+int g_font;
+Panel g_panels;   // vgui2's list of panels
+unsigned g_root;
+std::vector<unsigned> g_popups;
+
+void Box(int x0, int y0, int x1, int y1) {
+    GdiFlush();
+    for (int y = std::max<int>(y0 + g_y, g_clip.top); y < std::min<int>(y1 + g_y, g_clip.bottom); y++)
+        for (int x = std::max<int>(x0 + g_x, g_clip.left); x < std::min<int>(x1 + g_x, g_clip.right); x++) {
+            auto *p = reinterpret_cast<BYTE *>(g_pixels + y * kWide + x);
+            for (int i = 0; i < 3; i++) p[2 - i] = static_cast<BYTE>((p[2 - i] * (255 - g_colour[3]) + g_colour[i] * g_colour[3]) / 255);
+        }
+}
+#define ON(name, ...) int __fastcall name(void *, void *, ##__VA_ARGS__)
+ON(Begin, unsigned panel, bool insets) {
+    int in[4]{}, clip[4]{};
+    Virtual(10, g_panels, panel, &g_x, &g_y);
+    if (insets) Virtual(13, g_panels, panel, &in[0], &in[1], &in[2], &in[3]);
+    Virtual(11, g_panels, panel, &clip[0], &clip[1], &clip[2], &clip[3]);
+    g_x += in[0]; g_y += in[1];
+    g_clip = {std::max(clip[0], 0), std::max(clip[1], 0), std::min(clip[2], kWide), std::min(clip[3], kHigh)};
+    const HRGN r = CreateRectRgnIndirect(&g_clip); SelectClipRgn(g_dc, r); DeleteObject(r);
+    return 0;
+}
+ON(Colour1, unsigned c) { memcpy(g_colour, &c, 4); return 0; }
+ON(Colour4, int r, int g, int b, int a) { g_colour[0] = BYTE(r); g_colour[1] = BYTE(g); g_colour[2] = BYTE(b); g_colour[3] = BYTE(a); return 0; }
+ON(Filled, int a, int b, int c, int d) { Box(a, b, c, d); return 0; }
+ON(Outlined, int a, int b, int c, int d) { Box(a, b, c, b + 1); Box(a, d - 1, c, d); Box(a, b, a + 1, d); Box(c - 1, b, c, d); return 0; }
+ON(Font, int f) { g_font = f; return 0; }
+ON(Ink1, unsigned c) { memcpy(g_ink, &c, 4); return 0; }
+ON(Ink4, int r, int g, int b, int a) { g_ink[0] = BYTE(r); g_ink[1] = BYTE(g); g_ink[2] = BYTE(b); g_ink[3] = BYTE(a); return 0; }
+ON(PenTo, int x, int y) { g_penX = x; g_penY = y; return 0; }
+ON(PenAt, int *x, int *y) { *x = g_penX; *y = g_penY; return 0; }
+void Text(const wchar_t *s, int n) {
+    SelectObject(g_dc, g_fonts.at(g_font)); SetBkMode(g_dc, TRANSPARENT); SetTextColor(g_dc, RGB(g_ink[0], g_ink[1], g_ink[2]));
+    SIZE size{};
+    for (int i = 0; i < n; i++) { const wchar_t c = g_symbols[g_font] && s[i] < 256 ? wchar_t(0xF000 + s[i]) : s[i]; if (g_ink[3]) TextOutW(g_dc, g_penX + g_x, g_penY + g_y, &c, 1); GetTextExtentPoint32W(g_dc, &c, 1, &size); g_penX += size.cx; }
+}
+ON(Print, const wchar_t *s, int n) { Text(s, n); return 0; }
+ON(PrintOne, wchar_t c) { Text(&c, 1); return 0; }
+ON(NewTexture, int) { static int n; return ++n; }
+ON(TextureSize, int, int *w, int *h) { *w = *h = 16; return 0; }
+ON(ScreenSize, int *w, int *h) { *w = kWide; *h = kHigh; return 0; }
+ON(Popup, unsigned p, bool, bool, bool, bool, bool) { g_popups.push_back(p); Virtual(24, g_panels, p, true); return 0; }
+ON(Gone, unsigned p) { std::erase(g_popups, p); return 0; }
+ON(PopupCount) { return static_cast<int>(g_popups.size()); }
+ON(PopupAt, int i) { return static_cast<int>(g_popups.at(i)); }
+ON(Yes1, unsigned) { return 1; }
+ON(NewFont) { g_fonts.push_back(nullptr); g_symbols.push_back(false); return static_cast<int>(g_fonts.size()) - 1; }
+ON(Glyphs, int font, const char *name, int tall, int weight, int, int, int flags, int, int) {
+    if (!_stricmp(name, "Marlett")) g_symbols.at(font) = true;
+    if (!g_fonts.at(font)) g_fonts[font] = CreateFontA(tall, 0, 0, 0, weight, (flags & 1) != 0, 0, 0, !_stricmp(name, "Marlett") ? SYMBOL_CHARSET : DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, name);
+    return 1;
+}
+ON(FontTall, int f) { TEXTMETRICW t; SelectObject(g_dc, g_fonts.at(f)); GetTextMetricsW(g_dc, &t); return t.tmHeight; }
+int Width(int f, wchar_t c) { if (g_symbols.at(f) && c < 256) c += 0xF000; SIZE s{}; SelectObject(g_dc, g_fonts.at(f)); GetTextExtentPoint32W(g_dc, &c, 1, &s); return s.cx; }
+ON(CharAbc, int f, int c, int *a, int *b, int *d) { *a = *d = 0; *b = Width(f, wchar_t(c)); return 0; }
+ON(CharWidth, int f, int c) { return Width(f, wchar_t(c)); }
+ON(TextSize, int f, const wchar_t *s, int *w, int *h) { int x = 0; for (; *s; s++) x += Width(f, *s); *w = x; *h = FontTall(nullptr, nullptr, f); return 0; }
+ON(PaintChild, unsigned p) { return !Virtual<bool>(23, g_panels, p); }
+void Every(unsigned panel, int slot, bool flag) {   // the panel and everything inside it
+    if (flag) Virtual(slot, g_panels, panel, false, true); else Virtual(slot, g_panels, panel);
+    for (int i = 0; i < Virtual<int>(17, g_panels, panel); i++) Every(Virtual<unsigned>(18, g_panels, panel, i), slot, flag);
+}
+ON(Solve, unsigned panel, bool) { Every(panel, 40, false); Every(panel, 39, false); Every(panel, 35, false); return 0; }
+ON(Workspace, int *a, int *b, int *c, int *d) { *a = *b = 0; *c = kWide; *d = kHigh; return 0; }
+ON(Root) { return static_cast<int>(g_root); }
+ON(Modes, void **list, int *count) { *list = nullptr; *count = 0; return 0; }
+
+void *Engine(const char *name, int *code) {
+    if (code) *code = 0;
+    if (!strcmp(name, "VGUI_Surface026")) return &g_surface;
+    return nullptr;
+}
+using Factory = void *(*)(const char *, int *);
+Factory Load(const std::string &path) {
+    HMODULE dll = LoadLibraryExA(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!dll) { printf("%s did not load, error %lu\n", path.c_str(), GetLastError()); exit(1); }
+    return reinterpret_cast<Factory>(GetProcAddress(dll, "CreateInterface"));
+}
+void SavePicture(const std::string &path) {
+    GdiFlush();
+    BITMAPFILEHEADER f{0x4D42, 54 + kWide * kHigh * 4, 0, 0, 54};
+    BITMAPINFOHEADER b{sizeof b, kWide, -kHigh, 1, 32};
+    if (FILE *file = fopen(path.c_str(), "wb")) { fwrite(&f, 14, 1, file); fwrite(&b, 40, 1, file); fwrite(g_pixels, 4, kWide * kHigh, file); fclose(file); }
+}
+}
+
+// Says where it went wrong: the file and the place in it, and the calls that led there.
+LONG WINAPI Crashed(EXCEPTION_POINTERS *e) {
+    const auto say = [](DWORD at) {
+        HMODULE m = nullptr; char name[MAX_PATH]{};
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(at), &m)) return false;
+        GetModuleFileNameA(m, name, MAX_PATH);
+        printf("  %s + %lX\n", strrchr(name, '\\') + 1, at - reinterpret_cast<DWORD>(m));
+        return true;
+    };
+    printf("CRASHED, code %lX at %lX\n", e->ExceptionRecord->ExceptionCode, e->ContextRecord->Eip); say(e->ContextRecord->Eip);
+    const auto *stack = reinterpret_cast<const DWORD *>(e->ContextRecord->Esp);
+    for (int i = 0, n = 0; i < 400 && n < 24 && !IsBadReadPtr(stack + i, 4); i++) n += say(stack[i]);
+    TerminateProcess(GetCurrentProcess(), 3);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    SetUnhandledExceptionFilter(Crashed);
+    if (argc < 3) { puts("options_view <folder with hl.exe> <folder for the pictures>"); return 2; }
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    const std::string game = argv[1], out = argv[2];
+    char here[MAX_PATH]; GetModuleFileNameA(nullptr, here, MAX_PATH); *strrchr(here, '\\') = 0;
+    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), kWide, -kHigh, 1, 32}};
+    g_dc = CreateCompatibleDC(nullptr);
+    SelectObject(g_dc, CreateDIBSection(g_dc, &info, DIB_RGB_COLORS, reinterpret_cast<void **>(&g_pixels), nullptr, 0));
+
+    Fill(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
+    const std::pair<int, void *> ours[] = {{4, reinterpret_cast<void *>(Yes1)}, {3, (void *)Root}, {5, (void *)Begin}, {7, (void *)Colour1}, {8, (void *)Colour4}, {9, (void *)Filled}, {10, (void *)Outlined}, {13, (void *)Font},
+        {14, (void *)Ink1}, {15, (void *)Ink4}, {16, (void *)PenTo}, {17, (void *)PenAt}, {18, (void *)Print}, {19, (void *)PrintOne}, {20, (void *)PrintOne}, {28, (void *)TextureSize}, {31, (void *)NewTexture}, {32, (void *)ScreenSize},
+        {42, (void *)Popup}, {59, (void *)NewFont}, {60, (void *)Glyphs}, {62, (void *)FontTall}, {63, (void *)CharAbc}, {64, (void *)CharWidth}, {65, (void *)TextSize}, {74, (void *)Gone}, {69, (void *)PopupCount}, {70, (void *)PopupAt},
+        {71, (void *)PaintChild}, {77, (void *)Solve}, {80, (void *)Workspace}, {30, (void *)Yes1}, {48, (void *)Quiet<0, int, int>}};
+    for (auto &o : ours) g_surfaceTable[o.first] = o.second;
+    Fill(g_funcsTable, "1211123601", std::make_index_sequence<10>{});
+    g_funcsTable[5] = (void *)Modes;
+
+    SetCurrentDirectoryA(game.c_str());
+    const Factory files = Load(game + "\\FileSystem_Stdio.dll"), vgui = Load(game + "\\vgui2.dll"), menu = Load(game + "\\valve\\cl_dlls\\GameUI.dll");
+    g_menu = reinterpret_cast<BYTE *>(GetModuleHandleA("GameUI.dll"));
+    auto *fs = static_cast<IFileSystem *>(files("VFileSystem009", nullptr));
+    fs->Mount();
+    for (const char *folder : {"\\cstrike", "\\valve", "\\platform"}) fs->AddSearchPath((game + folder).c_str(), folder[1] == 'c' ? "GAME" : folder[1] == 'v' ? "DEFAULTGAME" : "PLATFORM");
+    puts("files ready");
+
+    Factory all[] = {menu, Engine, vgui, files};
+    Check(reinterpret_cast<bool(__cdecl *)(const char *, Factory *, int)>(g_menu + 0x3F0A0)("GameUI", all, 4), "the menu file accepts the stand-in engine");
+    g_panels = vgui("VGUI_Panel007", nullptr);
+    const Panel ivgui = vgui("VGUI_ivgui006", nullptr), scheme = vgui("VGUI_Scheme009", nullptr), words = vgui("VGUI_Localize003", nullptr);
+    Virtual<int>(1, scheme, "Resource/TrackerScheme.res", "BaseUI");
+    for (const char *f : {"resource/platform_english.txt", "resource/vgui_english.txt", "resource/gameui_english.txt", "resource/valve_english.txt", "resource/cstrike_english.txt"}) Virtual<bool>(1, words, static_cast<void *>(fs), f);
+
+    // Oxet starts the way the engine starts it.
+    static cl_enginefunc_t engine;
+    for (void **p = reinterpret_cast<void **>(&engine), **end = p + sizeof engine / 4; p < end; p++) *p = reinterpret_cast<void *>(+[]() -> void * { return g_nothing; });
+    engine.pfnRegisterVariable = Register;
+    engine.pfnGetCvarPointer = [](const char *n) -> cvar_t * { auto it = g_vars.find(n); return it == g_vars.end() ? nullptr : &it->second; };
+    engine.pfnGetCvarFloat = [](char *n) { auto it = g_vars.find(n); return it == g_vars.end() ? 0.f : it->second.value; };
+    engine.pfnGetCvarString = [](char *n) { auto it = g_vars.find(n); return it == g_vars.end() ? g_nothing : it->second.string; };
+    engine.Cvar_SetValue = [](char *n, float v) { g_vars[n].value = v; };
+    engine.pfnConsolePrint = [](const char *t) { g_console += t; };
+    engine.pfnClientCmd = [](char *t) { g_typed += t; return 1; };
+    engine.pfnGetGameDirectory = []() -> const char * { return "cstrike"; };
+    static IVoiceTweak voice{[] { return 0; }, [] {}, [](VoiceTweakControl, float) {}, [](VoiceTweakControl) { return .5f; }, [] { return 0; }};
+    engine.pVoiceTweak = &voice;
+    engine.COM_ParseFile = [](char *text, char *word) -> char * {
+        *word = 0;
+        while (text && *text && *text <= ' ') text++;
+        while (text && text[0] == '/' && text[1] == '/') { while (*text && *text != '\n') text++; while (*text && *text <= ' ') text++; }
+        if (!text || !*text) return nullptr;
+        const bool quoted = *text == '"';
+        if (quoted) text++;
+        while (*text && (quoted ? *text != '"' : *text > ' ')) *word++ = *text++;
+        *word = 0;
+        return *text && quoted ? text + 1 : text;
+    };
+    memcpy(g_menu + 0xC3A68, &engine, 0x87 * 4);
+    *reinterpret_cast<void **>(g_menu + 0xC3C9C) = g_menu + 0xC3A68;
+    *reinterpret_cast<void **>(g_menu + 0xC3C88) = &g_funcs;
+    HMODULE oxet = LoadLibraryA((std::string(here) + "\\cl_dlls\\client.dll").c_str());
+    reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(GetProcAddress(oxet, "Initialize"))(&engine, CLDLL_INTERFACE_VERSION);
+    reinterpret_cast<void (*)()>(GetProcAddress(oxet, "HUD_Init"))();
+    puts("Oxet ready");
+
+    // The panel that owns the windows. The real one also has the menu buttons, which this does not need.
+    auto *main = static_cast<BYTE *>(calloc(1, 0x200));
+    Call<Panel>(0x655F0, main, static_cast<Panel>(nullptr), "Main", false);
+    Call(0x437B0, main, 0, 0, kWide, kHigh);
+    memset(main + 0xC0, 0xFF, 0x40);
+    g_root = Virtual<unsigned>(0, main);
+    Virtual(29, main, true);
+    *reinterpret_cast<void **>(g_menu + 0xC3CA4) = main;
+    Call(0x263F0, reinterpret_cast<Panel(__cdecl *)()>(g_menu + 0x26120)());   // reads which game this is
+
+    auto frame = [&](int n = 3) {
+        for (int i = 0; i < n; i++) {
+            Sleep(20);
+            for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);   // the engine's loop does this too
+            Virtual(6, ivgui);
+            for (unsigned p : std::vector<unsigned>(g_popups)) if (Virtual<bool>(15, g_panels, p)) Solve(nullptr, nullptr, p, true);
+        }
+    };
+    frame();
+    Call(0x2C930, main);   // Options
+    const Panel dialog = Call<Panel>(0x48330, main + 0xCC);
+    Check(dialog != nullptr, "the Options window opens");
+    if (!dialog) return 1;
+    frame(8);
+    auto find = [&](const char *name) { return Call<Panel>(0x44100, dialog, name, true); };
+    auto picture = [&](const char *name) {
+        frame(4);
+        g_clip = {0, 0, kWide, kHigh}; SelectClipRgn(g_dc, nullptr); for (int i = 0; i < kWide * kHigh; i++) g_pixels[i] = 0x202830;
+        Virtual(41, g_panels, Virtual<unsigned>(0, dialog), true, true);
+        SavePicture(out + "\\options_" + name + ".bmp");
+    };
+    const Panel page = find("OxetPage");
+    Check(page != nullptr, "Oxet's tab is in it");
+    if (!page) { puts(g_console.c_str()); return 1; }
+    const Panel sheet = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + 0x110), sections = find("OxetSections");
+    const int tabs = *reinterpret_cast<int *>(static_cast<BYTE *>(sheet) + 0x78);
+    Call(0x78860, sheet, 4); picture("game_video");   // one of the game's own, to compare with
+    Call(0x78860, sheet, 0); picture("multiplayer");
+    for (const char *old : {"CrosshairLabel", "CrosshairImage", "CrosshairSizeComboBox", "CrosshairColorComboBox", "CrosshairTranslucencyCheckbox"}) {
+        const Panel p = find(old); Check(p && !Virtual<bool>(30, p), (std::string(old) + " is hidden").c_str());
+    }
+    Call(0x78860, sheet, tabs - 1);
+    const char *names[] = {"video", "crosshair", "viewmodel", "radar"};
+    for (int i = 0; i < 4; i++) { Call(0x78860, sections, i); picture(names[i]); }
+
+    const Panel apply = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + 0x11C);
+    int shown = 0;
+    for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) { const bool there = find(v.first.c_str()) != nullptr; shown += there; if (!there) printf("not in the tab: %s\n", v.first.c_str()); Check(there, (v.first + " has a control").c_str()); }
+    printf("%d settings, %d tabs\n", shown, tabs);
+
+    std::map<std::string, float> before; for (auto &v : g_vars) before[v.first] = v.second.value;
+    auto press = [&] { Virtual(87, dialog, "Apply"); frame(); };
+    press();
+    for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(v.second.value == before[v.first], (v.first + " keeps its value when nothing was changed").c_str());
+    Check(!Virtual<bool>(48, apply), "Apply is grey at first");
+    // Move every slider, tick every box and choose the second item of every list.
+    std::map<std::string, float> want;
+    for (auto &v : g_vars) {
+        const Panel p = (v.second.flags & FCVAR_ARCHIVE) ? find(v.first.c_str()) : nullptr;
+        if (!p) continue;
+        BYTE *table = *reinterpret_cast<BYTE **>(p);
+        if (table == g_menu + 0x97A3C) {
+            int low, high; Call(0x674D0, p, &low, &high);
+            Virtual(134, p, low + (high - low) / 4 + 3, true); want[v.first] = -1;
+        } else if (table == g_menu + 0x97F9C) { Virtual(173, p, v.second.value == 0); want[v.first] = v.second.value == 0; }
+        else { Virtual(207, p, *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(p) + 0x154) + 0x204 + 0x200)); want[v.first] = v.first == "rt_quality" ? 2.f : 1.f; }
+    }
+    frame();
+    Check(Virtual<bool>(48, apply), "a change wakes up Apply");
+    Check(g_vars["viewmodel_fov"].value == 90, "nothing changes before Apply");
+    for (int i = 0; i < 4; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
+    press();
+    for (auto &w : want) {
+        const float v = g_vars[w.first].value;
+        printf("  %-24s %g -> %g\n", w.first.c_str(), before[w.first], v);
+        Check(w.second < 0 ? v != before[w.first] && fabsf(v * 10 - roundf(v * 10)) < .001f : v == w.second, (w.first + " is saved").c_str());
+    }
+    // Cancel throws changes away, and a change made in the console shows up the next time.
+    g_vars["crosshair_size"].value = 42; frame();
+    Virtual(134, find("crosshair_size"), 100, true); frame(); Virtual(87, dialog, "Cancel"); frame(8);
+    Check(g_vars["crosshair_size"].value == 42, "Cancel changes nothing");
+    Check(!Call<Panel>(0x48330, main + 0xCC), "Cancel closes the window");
+    g_vars["crosshair_style"].value = 2;
+    Call(0x2C930, main);
+    const Panel again = Call<Panel>(0x48330, main + 0xCC); frame(8);
+    auto findAgain = [&](const char *name) { return again ? Call<Panel>(0x44100, again, name, true) : nullptr; };
+    Check(findAgain("OxetPage"), "the tab is there again after closing and opening");
+    if (findAgain("crosshair_size")) Check(Virtual<int>(135, findAgain("crosshair_size")) == 4200 && *reinterpret_cast<int *>(static_cast<BYTE *>(findAgain("crosshair_style")) + 0x168) == 2, "and it shows what the console set");
+
+    reinterpret_cast<void (*)()>(GetProcAddress(oxet, "HUD_Shutdown"))();
+    const Panel left = findAgain("OxetPage");
+    Check(left && *reinterpret_cast<BYTE **>(left) == g_menu + 0xA0D44, "closing the game leaves nothing of Oxet behind in the menu");
+    FreeLibrary(oxet); frame();
+    printf("%d checks, %d failed\n", g_checks, g_failed); fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failed != 0);
+}

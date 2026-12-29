@@ -11,6 +11,7 @@ StudioEventFn StudioEvent;
 StudioInterfaceFn StudioInterface;
 HudInitFn DrawNormalTriangles;
 HudInitFn CreateEntities;
+HudInitFn HudShutdown;
 int (*IsThirdPerson)();
 }
 
@@ -62,6 +63,7 @@ extern "C" void __cdecl original::LoadOriginal() {
     Find(dll, "HUD_GetStudioModelInterface", StudioInterface);
     Find(dll, "HUD_DrawNormalTriangles", DrawNormalTriangles);
     Find(dll, "HUD_CreateEntities", CreateEntities);
+    Find(dll, "HUD_Shutdown", HudShutdown);
     Find(dll, "CL_IsThirdPerson", IsThirdPerson);
     if (!Initialize || !HudInit || !CalcRefdef) Stop(L"This version of Counter-Strike is not supported: client_orig.dll is missing functions Oxet needs.");
     loaded = true;

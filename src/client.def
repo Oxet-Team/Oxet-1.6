@@ -26,7 +26,7 @@ EXPORTS
   HUD_ProcessPlayerState = Forward_HUD_ProcessPlayerState
   HUD_Redraw = Forward_HUD_Redraw
   HUD_Reset = Forward_HUD_Reset
-  HUD_Shutdown = Forward_HUD_Shutdown
+  HUD_Shutdown = Oxet_HUD_Shutdown
   HUD_TempEntUpdate = Forward_HUD_TempEntUpdate
   HUD_TxferLocalOverrides = Forward_HUD_TxferLocalOverrides
   HUD_TxferPredictionData = Forward_HUD_TxferPredictionData

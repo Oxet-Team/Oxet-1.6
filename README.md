@@ -1,10 +1,14 @@
 # Oxet 1.6
 
-A client-side mod for Counter-Strike 1.6 that lets players change how the game looks through console commands. It works on ordinary servers.
+A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.5.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.6.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
-## Commands
+## Settings
+
+Open Options and choose the **Oxet** tab. It has four parts: Video (ray tracing and your own body), Crosshair, Viewmodel and Radar. Press Apply to see a change. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+
+The same settings are console commands:
 
 | Group | Start with |
 |---|---|
@@ -18,12 +22,13 @@ Current stage: version 0.5.0. It loads in the real game. Each feature passes its
 
 ## How it works
 
+- **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
 - **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.
 - **Ray tracing:** it reads the map file and, for each pixel, sends rays through the map on the graphics card. Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.
 
-`rt_view`, `radar_view`, `radar_map_view` and `body_view` draw a real map or player model outside the game and save pictures. The comment at the top of each file in `tests` says how to run it.
+`rt_view`, `radar_view`, `radar_map_view` and `body_view` draw a real map or player model outside the game and save pictures. `options_view` does the same with the game's real Options window, and presses its controls. The comment at the top of each file in `tests` says how to run it.
 
 ## VAC
 
