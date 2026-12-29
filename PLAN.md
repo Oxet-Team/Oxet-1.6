@@ -1,7 +1,19 @@
 # Oxet 1.6: plan
 
-Status: **approved 2026-12-29**. The interface mockup comes before any mod code.
+Status: **restarted small on 2026-12-29**. Version 1 is console commands only.
 Project name: **Oxet 1.6**.
+
+## Now
+
+The first plan was too much at once. We build one small group of console commands at a time, and each is tried in the game before the next starts.
+
+| Step | Commands | State |
+|---|---|---|
+| 1 | Viewmodel position: offset, size, bob, sway | Built. Passes its tests. Not tried in the game yet |
+| 2 | Crosshair: size, gap, thickness, colour | Next, once step 1 works in the game |
+| 3 | Chosen after step 2 | |
+
+Menus, the HUD editor and the interface come later. **Everything below is the long-term plan**; the mockup it mentions is parked. The rules on VAC, compatibility and no competitive advantage apply from the start.
 
 ## 1. What we are making
 
@@ -121,7 +133,7 @@ The clickable mockup in [mockup/index.html](mockup/index.html) is the reference.
 
 Rules it follows:
 
-- **Two looks, one switch.** *Modern* is the Oxet design. *Original* is CS 1.6 the way it used to be: plain menu list, square Steam windows, bare amber HUD, round green radar, plain killfeed and the classic buy menu. Each look keeps its own settings, so switching loses nothing; mouse, volume and screen settings are shared. In the real mod, Original leaves the game's own drawing alone wherever it can.
+- **Two looks, one switch.** New players start with *Original*, so the game looks familiar, and turn on *Modern* themselves in settings. *Modern* is the Oxet design. *Original* is CS 1.6 the way it used to be: plain menu list, square Steam windows, bare amber HUD, round green radar, plain killfeed and the classic buy menu. Each look keeps its own settings, so switching loses nothing; mouse, volume and screen settings are shared. In the real mod, Original leaves the game's own drawing alone wherever it can.
 - **Modern: the 2003 olive menu, grown up.** Bevelled panels, brass highlights, amber HUD numbers, menu list at the lower left. Things stay where players' hands remember them.
 - **Settings are a window.** Players drag it anywhere, and it remembers its place. Small flat previews show the result; settings never draws a 3D view of its own.
 - **Simple and Advanced.** Simple shows the settings most players want. Advanced shows all of them. Search always looks through both, and the choice is remembered.
@@ -210,6 +222,8 @@ Private repository for now. It holds this plan, the mockup, our source, the buil
 ## 11. Decisions made
 
 - Approach A, the wrapper.
+- Restart: console commands first, in small steps. The interface comes later.
+- It is called viewmodel position, not weapon position.
 - Name: Oxet 1.6. GitHub: private for now.
 - A mockup of the whole interface comes first: main menu, server browser, settings, in-match HUD and everything between.
 

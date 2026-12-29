@@ -1,0 +1,49 @@
+// Stands in for Valve's client file. It places the viewmodel the way the SDK's own view code does.
+#include "sdk.h"
+
+#include <cstring>
+
+namespace {
+cl_enginefunc_t g_engine;
+cvar_t *g_bob;
+}
+#define EXPORT extern "C" __declspec(dllexport)
+
+EXPORT int Initialize(cl_enginefunc_t *engine, int version) { g_engine = *engine; return version == CLDLL_INTERFACE_VERSION; }
+EXPORT void HUD_Init() { g_bob = g_engine.pfnRegisterVariable(const_cast<char *>("cl_bob"), const_cast<char *>("0.01"), 0); }
+EXPORT float g_seenBob = -1;
+EXPORT void V_CalcRefdef(ref_params_t *p) {
+    if (p->paused) return;   // like the real one, it touches nothing while paused
+    g_seenBob = g_bob->value;
+    cl_entity_t *view = g_engine.GetViewModel();
+    for (int i = 0; i < 3; i++) {
+        p->vieworg[i] = p->simorg[i] + p->viewheight[i];
+        p->viewangles[i] = p->cl_viewangles[i];
+        view->origin[i] = p->vieworg[i];
+        view->angles[i] = i ? p->cl_viewangles[i] : -p->cl_viewangles[i];
+    }
+    view->origin[2] -= 1;
+    memcpy(view->curstate.origin, view->origin, 12);
+    memcpy(view->latched.prevorigin, view->origin, 12);
+}
+EXPORT int CL_IsThirdPerson() { return 42; }
+// Arguments of mixed sizes, to prove the forwarders pass the stack on untouched.
+EXPORT void HUD_PostRunCmd(local_state_s *a, local_state_s *b, usercmd_s *c, int d, double e, unsigned f) { *reinterpret_cast<double *>(a) = reinterpret_cast<int>(b) + reinterpret_cast<int>(c) + d + e + f; }
+EXPORT float g_flash[3]{};
+EXPORT void HUD_StudioEvent(const mstudioevent_s *, const cl_entity_t *entity) { memcpy(g_flash, entity->attachment[0], 12); }
+
+EXPORT float g_projection[16]{};
+void(APIENTRY *g_getFloat)(unsigned, float *);
+int Draw(int) { if (g_getFloat) g_getFloat(0x0BA7, g_projection); return 7; }
+r_studio_interface_t g_studio{1, Draw, nullptr};
+EXPORT int HUD_GetStudioModelInterface(int, r_studio_interface_t **out, engine_studio_api_t *) {
+    g_getFloat = reinterpret_cast<decltype(g_getFloat)>(GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "glGetFloatv"));
+    *out = &g_studio;
+    return 1;
+}
+EXPORT void F(void *list) {
+    auto *f = static_cast<cldll_func_t *>(list);
+    memset(f, 0, sizeof *f);
+    f->pInitFunc = Initialize; f->pHudInitFunc = HUD_Init; f->pCalcRefdef = V_CalcRefdef; f->pCL_IsThirdPerson = CL_IsThirdPerson;
+    f->pStudioEvent = HUD_StudioEvent; f->pStudioInterface = HUD_GetStudioModelInterface;
+}

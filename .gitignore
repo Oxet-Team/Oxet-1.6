@@ -16,3 +16,6 @@ out/
 
 # Local tool settings
 .claude/
+
+# Valve's SDK is downloaded by tools/get-sdk.ps1, not copied here
+third_party/
