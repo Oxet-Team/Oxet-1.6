@@ -162,6 +162,21 @@ Row Write(const Atlas &atlas, int part, const Reading &now, float u) {
 }
 }
 
+namespace {
+void Separate(Area (&places)[kParts], float height, float space) {
+    for (int i = 1; i < kParts; i++) {
+        Area &p = places[i];
+        const bool rises = p.y + p.h / 2 > height / 2;
+        for (int k = 0; k < i; k++) {
+            const Area &o = places[k];
+            if (p.x >= o.x + o.w || o.x >= p.x + p.w || p.y >= o.y + o.h || o.y >= p.y + p.h) continue;
+            p.y = roundf(rises ? o.y - p.h - space : o.y + o.h + space);
+            k = -1;   // the new place could touch another one. It only ever moves one way, so this ends
+        }
+    }
+}
+}
+
 std::vector<Quad> hud::Compose(const State &state, const Look &look, float width, float height, int only) {
     const Atlas &atlas = GetAtlas();
     std::vector<Quad> out;
@@ -170,21 +185,16 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
 
     // Where each part goes. If two would touch, the second moves towards the middle of the screen until it is free.
     // This looks at the widest numbers a part can have, so nothing jumps around when a number changes.
-    struct Place { float left, up, wide, tall; } places[kParts];
+    Area places[kParts];
     constexpr int kWidest[kParts][2] = {{888, -1}, {888, -1}, {888, 888}, {88888, -1}, {8, 88}};
-    if (only < 0) for (int i = 0; i < kParts; i++) {
-        const auto &chosen = look.part[i];
-        const float u = base * chosen.scale, wide = Write(atlas, i, {true, kWidest[i][0], kWidest[i][1]}, u).wide, tall = kTall * u;
-        const float top = margin + state.above, room = height - top - margin - state.below - tall;
-        Place &p = places[i];
-        p = {margin + (width - 2 * margin - wide) * chosen.x, roundf(top + room * chosen.y), wide, tall};
-        const bool rises = p.up + tall / 2 > height / 2;
-        for (int k = 0; k < i; k++) {
-            const Place &o = places[k];
-            if (p.left >= o.left + o.wide || o.left >= p.left + wide || p.up >= o.up + o.tall || o.up >= p.up + tall) continue;
-            p.up = roundf(rises ? o.up - tall - margin / 2 : o.up + o.tall + margin / 2);
-            k = -1;   // the new place could touch another one. It only ever moves one way, so this ends
+    if (only < 0) {
+        for (int i = 0; i < kParts; i++) {
+            const auto &chosen = look.part[i];
+            const float u = base * chosen.scale, wide = Write(atlas, i, {true, kWidest[i][0], kWidest[i][1]}, u).wide, tall = kTall * u;
+            const float top = margin + state.above, room = height - top - margin - state.below - tall;
+            places[i] = {margin + (width - 2 * margin - wide) * chosen.x, roundf(top + room * chosen.y), wide, tall};
         }
+        Separate(places, height, margin / 2);
     }
 
     for (int i = 0; i < kParts; i++) {
@@ -199,7 +209,7 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
 
         const Row row = Write(atlas, i, now, u);
         const float left = roundf(only >= 0 ? (width - row.wide) / 2 : margin + (width - 2 * margin - row.wide) * chosen.x);
-        const float up = only >= 0 ? roundf((height - tall) / 2) : places[i].up;
+        const float up = only >= 0 ? roundf((height - tall) / 2) : places[i].y;
 
         // The plate: four round corners, and three boxes between them.
         if (look.background > 0) {
@@ -237,4 +247,57 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
         }
     }
     return out;
+}
+
+// ---------- the game's own HUD, changed ----------
+void hud::GameBoxes(float width, float height, Area (&box)[kParts]) {
+    const float low = height - 37;
+    const Area own[kParts] = {{12, low, 82, 25}, {floorf(width / 5), low, 84, 25}, {width - 184, low - 3, 166, 28}, {width - 134, height - 75, 118, 25}, {floorf(width / 2) - 64, low, 112, 25}};
+    std::copy(std::begin(own), std::end(own), box);
+}
+
+void hud::Changed(const Look &look, float width, float height, bool (&changed)[kParts]) {
+    Area box[kParts];
+    Move move[kParts];
+    GameBoxes(width, height, box);
+    MoveGame(look, box, width, height, false, move);   // a part can also have to make room for another
+    for (int i = 0; i < kParts; i++) changed[i] = move[i].x != box[i].x || move[i].y != box[i].y || move[i].scale != 1 || look.part[i].solid != 1 || !look.part[i].plain;
+}
+
+void hud::MoveGame(const Look &look, const Area (&box)[kParts], float width, float height, bool spectating, Move (&move)[kParts]) {
+    constexpr float kMargin = 12;
+    // A slider goes from one edge of the screen to the other, and at its normal value it is exactly the game's own place.
+    const auto along = [](float v, float home, float own, float size, float scale, float screen) {
+        const float at = own + size * home, end = screen - kMargin;
+        const float to = v == home ? at : v < home ? kMargin + (at - kMargin) * v / home : at + (end - at) * (v - home) / (1 - home);
+        return roundf(to - size * scale * v);
+    };
+    Area places[kParts];
+    for (int i = 0; i < kParts; i++) {
+        const auto &p = look.part[i];
+        // While spectating the game keeps the money and the timer clear of two bars, so they only move sideways.
+        const float y = spectating ? (i == kTimer ? 0.f : 1.f) : p.y, homeY = spectating ? y : p.homeY;
+        move[i] = {along(p.x, p.homeX, box[i].x, box[i].w, p.scale, width), along(y, homeY, box[i].y, box[i].h, p.scale, height), p.scale};
+        places[i] = {move[i].x, move[i].y, box[i].w * p.scale, box[i].h * p.scale};
+        if (i == kAmmo && box[i].w < 166) {   // make room for the widest numbers, so nothing jumps when you switch weapons
+            const float wide = 166 * p.scale;
+            places[i].x -= (wide - places[i].w) * p.x; places[i].w = wide;
+        }
+    }
+    Separate(places, height, 6);
+    for (int i = 0; i < kParts; i++) move[i].y = places[i].y;
+}
+
+Reading::Mood hud::MoodOf(int r, int g, int b) {
+    const int most = std::max({r, g, b});
+    // Normally this is a shade of 255 160 0.
+    if (r == most && g * 100 < most * 40) return Reading::kRed;
+    return g == most && r * 100 < most * 80 ? Reading::kGreen : Reading::kNormal;
+}
+
+Colour hud::GameColour(const Look &look, int part, int r, int g, int b) {
+    const auto &p = look.part[part];
+    Colour c{static_cast<float>(r), static_cast<float>(g), static_cast<float>(b), 1};
+    if (!p.plain && MoodOf(r, g, b) == Reading::kNormal) { const float bright = std::max({c.r, c.g, c.b}) / 255; c = {p.colour.r * bright, p.colour.g * bright, p.colour.b * bright, 1}; }
+    return {c.r * p.solid, c.g * p.solid, c.b * p.solid, 1};
 }

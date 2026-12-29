@@ -6,7 +6,7 @@
 
 namespace gl2d {
 // Called through pointers, so Oxet still loads when the game runs without OpenGL.
-#define GL2D_FUNCTIONS(X) X(glGetError) X(glGetIntegerv) X(glGetFloatv) X(glGenTextures) X(glDeleteTextures) X(glBindTexture) X(glTexParameteri) X(glTexImage2D) \
+#define GL2D_FUNCTIONS(X) X(glGetError) X(glGetIntegerv) X(glGetFloatv) X(glGenTextures) X(glDeleteTextures) X(glBindTexture) X(glTexParameteri) X(glGetTexParameteriv) X(glTexImage2D) \
     X(glPushAttrib) X(glPopAttrib) X(glPushClientAttrib) X(glPopClientAttrib) X(glPixelStorei) X(glDisable) X(glEnable) X(glBlendFunc) X(glTexEnvi) X(glColorMask) \
     X(glPolygonMode) X(glShadeModel) X(glMatrixMode) X(glLoadIdentity) X(glLoadMatrixf) X(glOrtho) X(glBegin) X(glEnd) X(glVertex2f) X(glTexCoord2f) X(glColor4f)
 struct Functions {

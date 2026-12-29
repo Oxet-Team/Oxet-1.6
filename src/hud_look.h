@@ -1,4 +1,5 @@
-// What Oxet's HUD looks like: turns numbers and settings into a list of small pictures to put on the screen.
+// What the HUD looks like. For Oxet's own: turns numbers and settings into a list of small pictures to put on the screen.
+// For the game's own: says where each part of it moves to, and how big and in which colour.
 // Both the real HUD and its example in the Oxet tab use this, so they always match.
 #pragma once
 #include <cstdint>
@@ -23,7 +24,12 @@ struct State {
 };
 struct Look {
     float background = 0;               // 0 to 1
-    struct { float x, y, scale, solid; Colour colour; } part[kParts];   // x and y from 0 to 1
+    struct {
+        float x, y, scale, solid;       // x and y from 0 to 1
+        Colour colour;
+        float homeX, homeY;             // where it normally is
+        bool plain;                     // the colour is the normal one
+    } part[kParts];
 };
 
 // Everything that can be drawn, in one see-through picture. Only its opacity matters, colour comes later.
@@ -38,4 +44,13 @@ const Atlas &GetAtlas();                // made the first time it is asked for
 struct Quad { float x, y, w, h; Atlas::Spot from; Colour colour; };
 // only: leave out the other parts, and put this one in the middle.
 std::vector<Quad> Compose(const State &state, const Look &look, float width, float height, int only = -1);
+
+// The game's own HUD, changed. With normal settings everything stays exactly where the game has it.
+struct Area { float x, y, w, h; };
+struct Move { float x, y, scale; };     // the new top left corner, and how much bigger
+void GameBoxes(float width, float height, Area (&box)[kParts]);   // where the game has each part
+void MoveGame(const Look &look, const Area (&box)[kParts], float width, float height, bool spectating, Move (&move)[kParts]);
+void Changed(const Look &look, float width, float height, bool (&changed)[kParts]);   // which parts can not stay as they are
+Reading::Mood MoodOf(int r, int g, int b);   // what the game means with a colour
+Colour GameColour(const Look &look, int part, int r, int g, int b);   // the colour to use in its place
 }

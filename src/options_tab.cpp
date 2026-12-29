@@ -70,6 +70,7 @@ const Section kSections[] = {
     {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
+    {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
 };
 const Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
@@ -151,6 +152,13 @@ const Control kControls[] = {
     {4, 1, Kind::Slider, "hud_timer_red", "Red", 0, {}, 0, 6},
     {4, 1, Kind::Slider, "hud_timer_green", "Green", 0, {}, 0, 6},
     {4, 1, Kind::Slider, "hud_timer_blue", "Blue", 0, {}, 0, 6},
+
+    {5, 0, Kind::Slider, "smoke_red", "Smoke red"},
+    {5, 0, Kind::Slider, "smoke_green", "Smoke green"},
+    {5, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
+    {5, 1, Kind::Slider, "flash_red", "Flash red"},
+    {5, 1, Kind::Slider, "flash_green", "Flash green"},
+    {5, 1, Kind::Slider, "flash_blue", "Flash blue"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -194,7 +202,8 @@ void ShowGroups() {
     for (int i = 0; i < kCount; i++) {
         const Control &c = kControls[i];
         if (!c.group) continue;
-        const bool show = c.group == chosen && !(same && c.group > 1 && c.column == 1);
+        bool show = c.group == chosen && !(same && c.group > 1 && c.column == 1);
+        if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
     }
@@ -207,7 +216,8 @@ void WriteCaptions() {
         if (s == 1) text = Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
-        if (s == 4) text = Chosen("hud_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
+        if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
+        if (s == 5) text = "Only the color changes, not how\nthick or how long.";
         Virtual(kSetText, g_captions[s], text);
     }
 }

@@ -291,8 +291,8 @@ int main(int argc, char **argv) {
         const Panel p = find(old); Check(p && !Virtual<bool>(30, p), (std::string(old) + " is hidden").c_str());
     }
     Call(0x78860, sheet, tabs - 1);
-    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud"};
-    for (int i = 0; i < 5; i++) { Call(0x78860, sections, i); picture(names[i]); }
+    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "effects"};
+    for (int i = 0; i < 6; i++) { Call(0x78860, sections, i); picture(names[i]); }
 
     const Panel apply = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + 0x11C);
     int shown = 0;
@@ -304,7 +304,7 @@ int main(int argc, char **argv) {
     press();
     for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(v.second.value == before[v.first], (v.first + " keeps its value when nothing was changed").c_str());
     Check(!Virtual<bool>(48, apply), "Apply is grey at first");
-    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud"};
+    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud", "effects"};
     // The examples follow what you choose, before Apply.
     const auto slide = [&](const char *name, float to) { Virtual(134, find(name), static_cast<int>(to * 100), true); };
     const auto pick = [&](const char *name, int item) { Virtual(207, find(name), *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(find(name)) + 0x154) + 0x204 * item + 0x200)); };
@@ -325,16 +325,23 @@ int main(int argc, char **argv) {
     Call(0x78860, sections, 4);
     const auto seen = [&](const char *name) { return Virtual<bool>(30, find(name)); };
     Check(seen("hud_scale") && seen("hud_red") && !seen("hud_health_x") && !seen("hud_timer_red"), "at first the HUD shows what every part shares");
+    Check(!seen("hud_background"), "the game's own HUD has no background to change");
+    pick("OxetHudPart", 3); const auto ownAmmo = example("example_hud_own_ammo"); slide("hud_ammo_x", 40); slide("hud_ammo_scale", 1.5f); Check(example("example_hud_own_moved") != ownAmmo, "the game's own HUD can be moved too");
+    slide("hud_ammo_x", 100); slide("hud_ammo_scale", 1); Check(example("example_hud_own_back") == ownAmmo, "and put back"); pick("OxetHudPart", 0);
+    slide("hud_red", 90); slide("hud_green", 255); slide("hud_blue", 130); example("example_hud_own_green"); slide("hud_red", 255); slide("hud_green", 176); slide("hud_blue", 64);
     const auto gameHud = example("example_hud_own"); pick("hud_style", 1); const auto oxetHud = example("example_hud"); Check(gameHud != oxetHud, "the HUD example shows your choice");
     pick("OxetHudPart", 3); const auto ammo = example("example_hud_ammo"); Check(ammo != oxetHud && seen("hud_ammo_x") && !seen("hud_ammo_red") && !seen("hud_scale") && !seen("hud_money_x"), "choosing ammo shows the sliders for ammo");
     slide("hud_ammo_x", 50); slide("hud_ammo_scale", 2); Check(example("example_hud_moved") != ammo, "and they move it");
     pick("OxetHudPart", 0); Virtual(173, find("hud_same_color"), false); frame(); pick("OxetHudPart", 3); frame(); Check(seen("hud_ammo_red"), "with its own colour it gets colour sliders");
     slide("hud_ammo_green", 0); slide("hud_ammo_blue", 0); example("example_hud_red");
     Virtual(173, find("hud_same_color"), true); pick("OxetHudPart", 0);
+    Call(0x78860, sections, 5);
+    const auto grey = example("example_effects"); slide("smoke_red", 120); slide("smoke_green", 70); slide("smoke_blue", 200); slide("flash_red", 20); slide("flash_green", 20); slide("flash_blue", 30);
+    Check(example("example_effects_colours") != grey, "the smoke and flash example shows your choice");
     // The time to draw one, without the time this program needs for the rest of the window.
-    for (int part = 1; part < 5; part++) {
+    for (int part = 1; part < 6; part++) {
         Call(0x78860, sections, part);
-        const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y", "hud_scale"};
+        const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y", "hud_scale", "smoke_red"};
         double changed = 0, still = 0;
         if (part == 1) pick("crosshair_style", 1);
         for (int i = 0; i < 10; i++) { slide(move[part], static_cast<float>(i % 5)); picture("example_time"); changed += painted; if (part == 3) Virtual(173, find("radar_rotate"), false); picture("example_time"); still += painted; }
@@ -356,7 +363,7 @@ int main(int argc, char **argv) {
     frame();
     Check(Virtual<bool>(48, apply), "a change wakes up Apply");
     Check(g_vars["viewmodel_fov"].value == 90, "nothing changes before Apply");
-    for (int i = 0; i < 5; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
+    for (int i = 0; i < 6; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
     press();
     for (auto &w : want) {
         const float v = g_vars[w.first].value;

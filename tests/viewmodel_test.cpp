@@ -256,6 +256,9 @@ int main() {
     for (auto &v : g_vars) if (v.first.starts_with("hud_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "hud_help lists every setting, and it is saved");
     set("hud_ammo_x", 3); g_commands.at("hud_reset")(); Check(g_vars["hud_ammo_x"].value == 100 && !g_clash, "hud_reset puts everything back, and no name clashes");
 
+    g_console.clear(); g_commands.at("effects_help")();
+    for (const char *name : {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"}) Check(g_console.find(name) != std::string::npos && g_vars[name].flags & FCVAR_ARCHIVE, "effects_help lists every setting, and it is saved");
+
     // Everything Oxet adds has to be written down.
     std::string manual;
     if (FILE *file = fopen(COMMANDS_MD, "rb")) { char part[4096]; for (size_t n; (n = fread(part, 1, sizeof part, file)) > 0;) manual.append(part, n); fclose(file); }

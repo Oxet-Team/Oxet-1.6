@@ -2,13 +2,14 @@
 #include "original.h"
 #include "body.h"
 #include "crosshair.h"
+#include "effects.h"
 #include "hud.h"
 #include "options_tab.h"
 #include "radar.h"
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.8.0"
+#define OXET_VERSION "0.9.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -25,11 +26,14 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     crosshair::SetEngine(engine);
     radar::SetEngine(engine);
     hud::SetEngine(engine);
+    effects::SetEngine(engine);
     options_tab::SetEngine(engine);
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
     radar::WrapEngine(list);
     hud::WrapEngine(list);
-    return original::Initialize(list, version);
+    const int ok = original::Initialize(list, version);
+    effects::HookSmoke();
+    return ok;
 }
 
 extern "C" void Oxet_HUD_Init() {
@@ -41,11 +45,13 @@ extern "C" void Oxet_HUD_Init() {
     crosshair::Register();
     radar::Register();
     hud::Register();
+    effects::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, radar_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, hud_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
+    effects::ColourFlash();
     viewmodel::CalcRefdef(params);
     body::CalcRefdef(params);
     radar::CalcRefdef(params);
@@ -61,6 +67,7 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
 
 extern "C" void Oxet_HUD_Shutdown() {
     options_tab::Stop();
+    effects::UnhookSmoke();
     original::LoadOriginal();
     if (original::HudShutdown) original::HudShutdown();
 }

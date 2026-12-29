@@ -3,9 +3,11 @@
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
 #include "gl_2d.h"
+#include "setting.h"
 #include "FileSystem.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -57,7 +59,7 @@ HSPRITE LoadSprite(const char *name) {
 void Box(int x, int y, int w, int h) { glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h); }
 void DrawSprite(int, int x, int y, const rect_s *r) {
     const Picture &p = g_pictures[g_ink.sprite];
-    if (r && p.name.find("hud") != std::string::npos) g_drawn++;
+    if (r && p.name.find("hud") != std::string::npos && (g_ink.r || g_ink.g || g_ink.b)) g_drawn++;
     if (!p.texture || !r) return;
     const float u0 = float(r->left) / p.width, v0 = float(r->top) / p.height, u1 = float(r->right) / p.width, v1 = float(r->bottom) / p.height;
     const int w = r->right - r->left, h = r->bottom - r->top;
@@ -154,7 +156,7 @@ int main(int argc, char **argv) {
     engine.pfnSPR_Set = [](HSPRITE s, int r, int g, int b) { g_ink = {s, r, g, b}; };
     engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = DrawSprite;
     engine.pfnFillRGBA = engine.pfnFillRGBABlend = Fill;
-    engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return x + 8; };
+    engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return 8; };
     engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = W; s->iHeight = H; s->iFlags = 1; s->iCharHeight = 16; for (short &w : s->charWidths) w = 8; return 1; };
     engine.pfnHookUserMsg = [](char *n, pfnUserMsgHook f) { g_hooks[n] = f; return 1; };
     engine.GetClientTime = [] { return g_now; }; engine.GetLocalPlayer = [] { return &g_entities[1]; }; engine.GetEntityByIndex = [](int i) { return &g_entities[i & 31]; };
@@ -222,6 +224,33 @@ int main(int argc, char **argv) {
     Check(theirs >= 18 && g_lines == 1 && g_letters == 1, "hud_style 0 leaves the game's HUD alone");
     Check(!LastState().part[kHealth].shown, "and reads nothing");
 
+    // The game's own HUD, changed. Moving one part must leave every other pixel of the screen alone.
+    const auto set = [&](const char *n, float v) { Check(g_vars.count(n) != 0, std::string("there is a setting ") + n); g_vars[n].value = v; };
+    const auto box = [&](const Pixels &x, const Pixels &y) {   // where the lowest part of two pictures differs: left, top, right, bottom
+        std::array<int, 4> r{W, H, 0, 0};
+        for (int j = H * 3 / 4; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
+        return r;
+    };
+    const auto still = [&] { g_now -= .02f; return redraw(); };   // the same moment again
+    for (int i = 0; i < 100; i++) { g_now += .1f; redraw(); }   // until nothing glows any more
+    const Pixels own = still();
+    const auto standard = [&] { for (const char *n : SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+    Var("hud_draw")->value = 0; const Pixels empty = still(); Var("hud_draw")->value = 1;
+    {
+        set("hud_health_alpha", 254); const Pixels same = still(); int most = 0; for (size_t i = 0; i < own.size(); i++) most = std::max(most, abs(own[i] - same[i]));
+        Check(most <= 6, "held back and drawn again, it looks the same, off by " + std::to_string(most)); standard();
+        set("hud_health_x", 70); const Pixels moved = still(); save("game_moved", moved); auto r = box(own, moved);
+        Check(r[0] >= 12 && r[0] < 18, "health is gone from its old place, " + std::to_string(r[0]) + " " + std::to_string(r[1]) + " " + std::to_string(r[2])); if (W > 1000) Check(r[2] > W * .6f && r[2] < W * .8f && r[1] > H - 50, "and is to the right now, " + std::to_string(r[2])); standard();
+        set("hud_ammo_scale", 2); const Pixels before = still(); set("hud_ammo_red", 0); set("hud_ammo_green", 200); set("hud_ammo_blue", 255); set("hud_same_color", 0); const Pixels big = still(); save("game_big", big); r = box(empty, big);
+        r = box(empty, big); Check(r[3] <= H - 6, "bigger ammo stays on the screen, " + std::to_string(r[2]) + " " + std::to_string(r[3])); Check(before != big, "and has its own colour");
+        Check(box(own, big)[0] > W - 420 && box(own, big)[1] > H - 160, "changing the ammo touches nothing else"); standard(); set("hud_red", 80); set("hud_green", 255); set("hud_blue", 120); set("hud_scale", 1.6f); set("hud_money_x", 50); set("hud_money_y", 0); set("hud_timer_x", 50); set("hud_timer_y", 0); set("hud_health_y", 90); money(5200, 1); redraw(); save("game_all", still());
+        g_now += 20; money(3450, 0); redraw(); g_now += 20; standard();
+        set("hud_timer_alpha", 0); r = box(own, redraw()); Check(LastState().part[kTimer].shown, "an invisible part is still read"); standard();
+        Check(glGetError() == 0, "no drawing errors");
+        redraw(); Check(g_drawn == theirs && g_lines == 1 && g_letters == 1, "back to normal settings, the game draws its HUD itself again");
+    }
+
+    Send("RoundTime", {105, 0}); redraw();
     Var("hud_style")->value = 1;
     for (int i = next; i < argc; i++) if (char *eq = strchr(argv[i], '=')) { const std::string n(argv[i], eq); if (!g_vars.count(n)) { printf("no setting %s\n", n.c_str()); return 2; } g_vars[n].value = static_cast<float>(atof(eq + 1)); }
     GLuint before; glGenTextures(1, &before); glBindTexture(GL_TEXTURE_2D, before);

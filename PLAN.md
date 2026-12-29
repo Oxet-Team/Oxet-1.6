@@ -14,7 +14,8 @@ The first plan was too much at once. We build one small group of console command
 | 3 | Map radar: size, place, zoom, turning, shape | Built. Not yet tried in play |
 | Extra | Your own body in first person | Built. Not yet tried in play |
 | Extra | Ray tracing | Built. Not yet tried in play |
-| Extra | Your own HUD: health, armor, ammo, money and timer | Built. Not yet tried in play |
+| Extra | Your own HUD: health, armor, ammo, money and timer, in the game's look or Oxet's | Built. Not yet tried in play |
+| Extra | Smoke and flash colors, never thinner or shorter | Built. Not yet tried in play |
 | 4 | Chosen after step 3 | |
 
 All commands, built and planned, are in [COMMANDS.md](COMMANDS.md).

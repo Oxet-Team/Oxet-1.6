@@ -420,24 +420,26 @@ void PutQuads(Canvas &to, const std::vector<hud::Quad> &quads, float left, float
 }
 
 // The same moment in the game's own HUD, in the places where the game puts it.
-struct Own { int x, y, w, h, s, t; };   // where on the screen, and where in its picture
+struct Own { int x, y, w, h, s, t; };   // where on the screen, and where in its picture. s is -1 for a plain box
 std::vector<Own> GameHud(int part, int W, int H) {
     constexpr int kDigits[] = {0, 23, 47, 70, 95, 119, 144, 169, 192, 216};
     std::vector<Own> out;
-    const auto digits = [&](int x, int y, const char *text) { for (; *text; text++, x += 20) if (*text != ' ') out.push_back({x, y, 20, 25, kDigits[*text - '0'], 0}); };
+    const auto digits = [&](int x, int y, const char *text) { for (; *text; text++, x += 20) out.push_back({x, y, 20, 25, kDigits[*text - '0'], 0}); };
     const int low = H - 37;
     switch (part) {
     case hud::kHealth: out.push_back({12, low, 24, 24, 48, 25}); digits(34, low, "100"); break;
     case hud::kArmor: out.push_back({W / 5, low, 24, 24, 0, 124}); digits(W / 5 + 24, low, "100"); break;
-    case hud::kAmmo: digits(W - 164, low, "30"); digits(W - 82, low, "90"); out.push_back({W - 42, low - 3, 24, 24, 72, 72}); break;
+    case hud::kAmmo: digits(W - 164, low, "30"); out.push_back({W - 114, low, 2, 25, -1, 0}); digits(W - 82, low, "90"); out.push_back({W - 42, low - 3, 24, 24, 72, 72}); break;
     case hud::kMoney: out.push_back({W - 134, H - 75, 18, 25, 192, 25}); digits(W - 96, H - 75, "3450"); break;
-    case hud::kTimer: out.push_back({W / 2 - 64, low, 24, 24, 144, 72}); digits(W / 2 - 20, low, "1"); digits(W / 2 + 8, low, "45"); break;
+    case hud::kTimer: out.push_back({W / 2 - 64, low, 24, 24, 144, 72}); digits(W / 2 - 20, low, "1"); out.push_back({W / 2 + 2, low + 7, 3, 3, -1, 0}); out.push_back({W / 2 + 2, low + 16, 3, 3, -1, 0}); digits(W / 2 + 8, low, "45"); break;
     }
     return out;
 }
-void PutGameHud(Canvas &to, const std::vector<Own> &parts, float left, float top, float scale) {
+// Puts them on the example, with a point of the part at (left, top) and everything that much bigger.
+void PutGameHud(Canvas &to, const std::vector<Own> &pieces, const hud::Look &look, int part, float left, float top, float scale) {
     if (g_numbers.rgb.empty()) return;
-    for (const Own &p : parts) {
+    const hud::Colour ink = hud::GameColour(look, part, 100, 62, 0);   // the shade the game uses when nothing just changed
+    for (const Own &p : pieces) {
         const float x0 = left + p.x * scale, y0 = top + p.y * scale;
         for (int y = std::max(0, static_cast<int>(floorf(y0))); y < std::min(to.height, static_cast<int>(ceilf(y0 + p.h * scale))); y++) for (int x = std::max(0, static_cast<int>(floorf(x0))); x < std::min(to.width, static_cast<int>(ceilf(x0 + p.w * scale))); x++) {
             constexpr int kFine = 6;
@@ -445,12 +447,13 @@ void PutGameHud(Canvas &to, const std::vector<Own> &parts, float left, float top
             for (int n = 0; n < kFine * kFine; n++) {
                 const float u = (x + (n % kFine + .5f) / kFine - x0) / scale, v = (y + (n / kFine + .5f) / kFine - y0) / scale;
                 const int s = p.s + static_cast<int>(u), t = p.t + static_cast<int>(v);
-                if (u < 0 || v < 0 || u >= p.w || v >= p.h || s >= g_numbers.width || t >= g_numbers.height) continue;
-                for (int c = 0; c < 3; c++) sum[c] += g_numbers.rgb[(static_cast<size_t>(t) * g_numbers.width + s) * 3 + c];
+                if (u < 0 || v < 0 || u >= p.w || v >= p.h || (p.s >= 0 && (s >= g_numbers.width || t >= g_numbers.height))) continue;
+                for (int c = 0; c < 3; c++) sum[c] += p.s < 0 ? 200 : g_numbers.rgb[(static_cast<size_t>(t) * g_numbers.width + s) * 3 + c];
             }
             constexpr float k = 1.f / (kFine * kFine * 255);
+            if (!to.Shows(x, y)) continue;
             const Colour under = to.Get(x, y);
-            to.Put(x, y, {under.r + sum[0] * k * 100, under.g + sum[1] * k * 62, under.b});   // the shade the game uses, added to what is behind it
+            to.Put(x, y, {under.r + sum[0] * k * ink.r, under.g + sum[1] * k * ink.g, under.b + sum[2] * k * ink.b});   // added to what is behind it
         }
     }
 }
@@ -472,19 +475,23 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
     }
     const int chosen = std::clamp(static_cast<int>(value("OxetHudPart")) - 1, 0, hud::kParts - 1);
+    const hud::Look look = hud::ReadLook(value);
     if (value("hud_style") < .5f) {
-        for (int i = 0; i < hud::kParts; i++) PutGameHud(to, GameHud(i, screenWidth, screenHeight), static_cast<float>(left), 0, small);
-        std::vector<Own> one = GameHud(chosen, screenWidth, screenHeight);
-        int x0 = one[0].x, x1 = one[0].x + one[0].w, y0 = one[0].y;
-        for (const Own &p : one) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x + p.w); y0 = std::min(y0, p.y); }
-        const float middle = floorf((to.width - (x1 - x0)) / 2.f);
-        PutGameHud(to, one, middle - x0, below + 20.f - y0, 1);
+        hud::Area box[hud::kParts];
+        hud::Move move[hud::kParts];
+        hud::GameBoxes(W, H, box);
+        hud::MoveGame(look, box, W, H, false, move);
+        for (int i = 0; i < hud::kParts; i++) PutGameHud(to, GameHud(i, screenWidth, screenHeight), look, i, left + (move[i].x - box[i].x * move[i].scale) * small, (move[i].y - box[i].y * move[i].scale) * small, move[i].scale * small);
+        const std::vector<Own> one = GameHud(chosen, screenWidth, screenHeight);
+        int x0 = one[0].x, x1 = 0;
+        for (const Own &p : one) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x + p.w); }
+        const float fit = std::min({move[chosen].scale, (to.width - 8.f) / (x1 - x0), (kClose - 8.f) / box[chosen].h});
+        PutGameHud(to, one, look, chosen, roundf(to.width / 2.f - (x0 + x1) / 2.f * fit), roundf(below + kClose / 2.f - (box[chosen].y + box[chosen].h / 2) * fit), fit);
         return;
     }
     hud::State state;
     state.part[hud::kHealth] = {true, 100}; state.part[hud::kArmor] = {true, 100}; state.part[hud::kArmor].icon = 1;
     state.part[hud::kAmmo] = {true, 30, 90}; state.part[hud::kMoney] = {true, 3450}; state.part[hud::kTimer] = {true, 1, 45};
-    const hud::Look look = hud::ReadLook(value);
     PutQuads(to, hud::Compose(state, look, W, H), static_cast<float>(left), 0, small);
     // Around the middle of a screen of the real size, so everything keeps its real size too.
     const std::vector<hud::Quad> one = hud::Compose(state, look, W, H, chosen);
@@ -494,12 +501,44 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
     PutQuads(to, one, to.width / 2.f - W / 2 * fit, below + kClose / 2.f - H / 2 * fit, fit);
 }
 
+// ---------- smoke and flash ----------
+struct Puff { bool tried = false; int width = 0, height = 0; std::vector<uint8_t> rgb; } g_puff;
+
+// Top: a smoke grenade that has gone off. Below: the same place while a flashbang fades away.
+void DrawEffects(Canvas &to, const preview::Value &value) {
+    if (!g_puff.tried) { g_puff.tried = true; ReadSprite("sprites/gas_puff_01.spr", g_puff.width, g_puff.height, g_puff.rgb); }
+    constexpr int space = 6;
+    const int tall = (to.height - space) / 2, below = tall + space;
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        const int down = y < tall ? y : y - below;
+        if (down < 0) memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        else to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (down * 2.f - tall) / to.width, 0));
+    }
+    const Colour smoke{value("smoke_red"), value("smoke_green"), value("smoke_blue")}, flash{value("flash_red"), value("flash_green"), value("flash_blue")};
+    // The game's own puffs: big, turned a little, over each other. Each has its own shade, like in the game.
+    if (!g_puff.rgb.empty()) for (int n = 0; n < 9; n++) {
+        const float around = n * 2.4f, away = n ? 14.f + n * 2.5f : 0.f, size = 78, turn = n * 1.7f, shade = 1 + (n * 5 % 9 - 4) * .015f;
+        const float cx = to.width * .5f + cosf(around) * away * 1.5f, cy = tall * .55f + sinf(around) * away * .6f, c = cosf(turn), s = sinf(turn);
+        for (int y = std::max(0, static_cast<int>(cy - size)); y < std::min(tall, static_cast<int>(cy + size)); y++) for (int x = std::max(0, static_cast<int>(cx - size)); x < std::min(to.width, static_cast<int>(cx + size)); x++) {
+            const float dx = (x - cx) / size, dy = (y - cy) / size, u = (dx * c + dy * s + .5f) * g_puff.width - .5f, v = (dy * c - dx * s + .5f) * g_puff.height - .5f;
+            if (u < 0 || v < 0 || u >= g_puff.width - 1 || v >= g_puff.height - 1) continue;
+            const int i = static_cast<int>(u), j = static_cast<int>(v);
+            const float a = u - i, b = v - j;
+            const auto thick = [&](int p, int q) { return static_cast<float>(g_puff.rgb[(static_cast<size_t>(q) * g_puff.width + p) * 3]); };
+            const float solid = (thick(i, j) * (1 - a) + thick(i + 1, j) * a) * (1 - b) + (thick(i, j + 1) * (1 - a) + thick(i + 1, j + 1) * a) * b;
+            to.Put(x, y, Mix(to.Get(x, y), {std::min(smoke.r * shade, 255.f), std::min(smoke.g * shade, 255.f), std::min(smoke.b * shade, 255.f)}, solid / 255));
+        }
+    }
+    for (int y = below; y < below + tall; y++) for (int x = 0; x < to.width; x++) to.Put(x, y, Mix(to.Get(x, y), flash, .75f));
+}
+
 const std::vector<const char *> &SettingsOf(preview::Kind kind) {
     static const std::vector<const char *> all[] = {
         {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha"},
         {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
         [] { std::vector<const char *> n = hud::SettingNames(); n.push_back("OxetHudPart"); return n; }(),
+        {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
     };
     return all[static_cast<int>(kind)];
 }
@@ -528,11 +567,12 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     case Kind::Viewmodel: DrawViewmodel(to, value, seconds); break;
     case Kind::Radar: DrawRadar(to, screenWidth, screenHeight, value, seconds); break;
     case Kind::Hud: DrawHud(to, screenWidth, screenHeight, value); break;
+    case Kind::Effects: DrawEffects(to, value); break;
     }
     g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }
 
 void preview::Forget() {
-    g_weapon = {}; g_radar = {}; g_numbers = {};
+    g_weapon = {}; g_radar = {}; g_numbers = {}; g_puff = {};
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }
