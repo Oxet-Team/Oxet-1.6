@@ -26,6 +26,8 @@ EXPORT void V_CalcRefdef(ref_params_t *p) {
     memcpy(view->curstate.origin, view->origin, 12);
     memcpy(view->latched.prevorigin, view->origin, 12);
 }
+EXPORT int g_triangles = 0;
+EXPORT void HUD_DrawNormalTriangles() { g_triangles++; }
 EXPORT int CL_IsThirdPerson() { return 42; }
 // Arguments of mixed sizes, to prove the forwarders pass the stack on untouched.
 EXPORT void HUD_PostRunCmd(local_state_s *a, local_state_s *b, usercmd_s *c, int d, double e, unsigned f) { *reinterpret_cast<double *>(a) = reinterpret_cast<int>(b) + reinterpret_cast<int>(c) + d + e + f; }
@@ -45,5 +47,5 @@ EXPORT void F(void *list) {
     auto *f = static_cast<cldll_func_t *>(list);
     memset(f, 0, sizeof *f);
     f->pInitFunc = Initialize; f->pHudInitFunc = HUD_Init; f->pCalcRefdef = V_CalcRefdef; f->pCL_IsThirdPerson = CL_IsThirdPerson;
-    f->pStudioEvent = HUD_StudioEvent; f->pStudioInterface = HUD_GetStudioModelInterface;
+    f->pDrawNormalTriangles = HUD_DrawNormalTriangles; f->pStudioEvent = HUD_StudioEvent; f->pStudioInterface = HUD_GetStudioModelInterface;
 }

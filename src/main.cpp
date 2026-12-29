@@ -1,8 +1,9 @@
 // The functions Oxet steps into. Everything else goes straight to the original, see original.cpp.
 #include "original.h"
+#include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.1.1"
+#define OXET_VERSION "0.2.0-zaki"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -14,6 +15,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     original::LoadOriginal();
     g_engine = engine;
     viewmodel::SetEngine(engine);
+    raytracing::SetEngine(engine);
     return original::Initialize(engine, version);
 }
 
@@ -21,10 +23,18 @@ extern "C" void Oxet_HUD_Init() {
     original::LoadOriginal();
     original::HudInit();
     viewmodel::Register();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help to see its commands.\n");
+    raytracing::Register();
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Type viewmodel_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) { viewmodel::CalcRefdef(params); }
+
+// The map and the solid models are on screen now. Smoke and glass come after, so they stay on top.
+extern "C" void Oxet_HUD_DrawNormalTriangles() {
+    original::LoadOriginal();
+    if (original::DrawNormalTriangles) original::DrawNormalTriangles();
+    raytracing::Draw();
+}
 
 extern "C" void Oxet_HUD_StudioEvent(const mstudioevent_s *event, const cl_entity_t *entity) { viewmodel::StudioEvent(event, entity); }
 
@@ -44,6 +54,7 @@ extern "C" void Oxet_F(void *list) {
     f->pInitFunc = Oxet_Initialize;
     f->pHudInitFunc = Oxet_HUD_Init;
     f->pCalcRefdef = Oxet_V_CalcRefdef;
+    f->pDrawNormalTriangles = Oxet_HUD_DrawNormalTriangles;
     f->pStudioEvent = Oxet_HUD_StudioEvent;
     f->pStudioInterface = Oxet_HUD_GetStudioModelInterface;
 }

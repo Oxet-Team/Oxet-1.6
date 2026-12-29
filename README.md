@@ -20,6 +20,25 @@ Type `viewmodel_help` in the console to see these with their current values. The
 
 `viewmodel_bob` scales the game's own `cl_bob`, so it also changes the small camera movement that goes with it. `viewmodel_fov` needs the game's OpenGL mode.
 
+## Ray tracing (only on the Zaki's-Shenanigans branch)
+
+Off until you type `rt 1`. `rt_help` lists everything.
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `rt` | On or off | 0 or 1 | 0 |
+| `rt_shadows` | Sharp sun shadows | 0 to 1 | 0.8 |
+| `rt_ao` | Soft shading where walls meet | 0 to 2 | 1 |
+| `rt_reflections` | Reflections on floors, walls and water | 0 to 2 | 1 |
+| `rt_quality` | 1 is fast, 2 traces every pixel | 1 to 2 | 1 |
+| `rt_reset` | Puts everything back to normal | | |
+
+It reads the map file, and for each pixel sends rays through the map on the graphics card. It needs OpenGL 4.3.
+
+Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.
+
+`rt_view` draws a real map outside the game and saves before and after pictures. Run it without arguments to see how.
+
 ## VAC
 
 Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. Start the game with `-insecure`, which keeps it off VAC servers, and remove Oxet before playing on them.

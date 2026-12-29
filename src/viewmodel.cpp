@@ -1,9 +1,9 @@
 #include "viewmodel.h"
 #include "original.h"
+#include "setting.h"
 
 #include <GL/gl.h>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -12,18 +12,6 @@ constexpr float kNormalFov = 90.f;   // what the game draws the viewmodel with
 
 const cl_enginefunc_t *g_engine;
 const engine_studio_api_t *g_studio;
-
-struct Setting {
-    const char *name, *standard;
-    float low, high;
-    const char *help;
-    cvar_t *cvar;
-
-    float Get() const {
-        const float v = cvar ? cvar->value : static_cast<float>(atof(standard));
-        return v >= low ? (v <= high ? v : high) : low;   // written so that "nan" ends up at low
-    }
-};
 
 Setting offsetX{"viewmodel_offset_x", "0", -10, 10, "right (+) or left (-)"};
 Setting offsetY{"viewmodel_offset_y", "0", -10, 10, "forward (+) or back (-)"};
@@ -122,17 +110,13 @@ int DrawModel(int flags) {
 
 // ---------- console ----------
 void ShowSettings() {
-    char line[256];
     g_engine->pfnConsolePrint("\nViewmodel position. Type a name and a number, for example: viewmodel_offset_x 2\n\n");
-    for (const Setting *s : kAll) {
-        snprintf(line, sizeof line, "  %-20s %-6g %s (%g to %g, normal %s)\n", s->name, s->Get(), s->help, s->low, s->high, s->standard);
-        g_engine->pfnConsolePrint(line);
-    }
+    for (const Setting *s : kAll) s->Print(g_engine);
     g_engine->pfnConsolePrint("\n  viewmodel_reset      puts everything back to normal\n\n");
 }
 
 void ResetSettings() {
-    for (const Setting *s : kAll) g_engine->Cvar_SetValue(const_cast<char *>(s->name), static_cast<float>(atof(s->standard)));
+    for (const Setting *s : kAll) s->Reset(g_engine);
     g_engine->pfnConsolePrint("Viewmodel back to normal.\n");
 }
 }
@@ -140,8 +124,7 @@ void ResetSettings() {
 void viewmodel::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
 
 void viewmodel::Register() {
-    // FCVAR_ARCHIVE makes the game save the value in config.cfg by itself.
-    for (Setting *s : kAll) s->cvar = g_engine->pfnRegisterVariable(const_cast<char *>(s->name), const_cast<char *>(s->standard), FCVAR_ARCHIVE);
+    for (Setting *s : kAll) s->Register(g_engine);
     // Not plain "viewmodel": the engine already has a command with that name.
     g_engine->pfnAddCommand(const_cast<char *>("viewmodel_help"), ShowSettings);
     g_engine->pfnAddCommand(const_cast<char *>("viewmodel_reset"), ResetSettings);

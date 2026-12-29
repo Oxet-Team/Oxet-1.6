@@ -12,7 +12,7 @@ EXPORTS
   HUD_ConnectionlessPacket = Forward_HUD_ConnectionlessPacket
   HUD_CreateEntities = Forward_HUD_CreateEntities
   HUD_DirectorMessage = Forward_HUD_DirectorMessage
-  HUD_DrawNormalTriangles = Forward_HUD_DrawNormalTriangles
+  HUD_DrawNormalTriangles = Oxet_HUD_DrawNormalTriangles
   HUD_DrawTransparentTriangles = Forward_HUD_DrawTransparentTriangles
   HUD_Frame = Forward_HUD_Frame
   HUD_GetHullBounds = Forward_HUD_GetHullBounds

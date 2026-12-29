@@ -78,6 +78,9 @@ int main() {
     auto set = [&](const char *n, float v) { g_vars.at(n).value = v; };
     auto seenBob = reinterpret_cast<float *>(GetProcAddress(orig, "g_seenBob"));
 
+    g_console.clear(); f.pDrawNormalTriangles();
+    Check(*reinterpret_cast<int *>(GetProcAddress(orig, "g_triangles")) == 1 && g_vars["rt"].value == 0 && g_console.empty(), "ray tracing starts off, and the original still draws its triangles");
+
     frame();
     Check(At(g_view.origin, 100, 0, 16) && At(g_view.angles, 0, 0, 0), "with normal settings the viewmodel is exactly where the game put it");
     set("viewmodel_offset_x", 2); frame();
