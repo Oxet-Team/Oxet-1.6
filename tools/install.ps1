@@ -6,10 +6,11 @@ Puts Oxet into Counter-Strike 1.6, or takes it out again. Only client.dll change
 #>
 param(
     [Parameter(Mandatory)][string]$Game,
-    [string]$Oxet = (Join-Path (Split-Path $PSScriptRoot) 'build\Release\client.dll'),
+    [string]$Oxet,
     [switch]$Remove
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Oxet) { $Oxet = Join-Path (Split-Path $PSScriptRoot) 'build\Release\client.dll' }   # here, because Windows PowerShell does not know $PSScriptRoot yet in the list above
 function Test-Oxet([string]$File) { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($File)).Contains('OxetVersion') }
 
 $Game = (Resolve-Path -LiteralPath $Game).ProviderPath
