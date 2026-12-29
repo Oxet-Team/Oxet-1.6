@@ -33,7 +33,7 @@ add_executable(radar_map_view tests/radar_map_view.cpp src/radar_map.cpp src/rt_
 target_link_libraries(radar_map_view PRIVATE sdk)
 add_executable(radar_view tests/radar_view.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/rt_map.cpp)
 target_link_libraries(radar_view PRIVATE sdk opengl32 gdi32 user32)
-add_executable(hud_view tests/hud_view.cpp src/hud.cpp src/hud_look.cpp src/gl_2d.cpp)
+add_executable(hud_view tests/hud_view.cpp src/hud.cpp src/hud_look.cpp src/gl_2d.cpp src/effects.cpp)
 target_link_libraries(hud_view PRIVATE sdk opengl32 gdi32 user32)
 add_executable(effects_view tests/effects_view.cpp src/effects.cpp)
 target_link_libraries(effects_view PRIVATE sdk)

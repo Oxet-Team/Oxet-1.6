@@ -128,7 +128,7 @@ Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same momen
 | `flash_color` | Colour of flashbangs. For example `flash_color 0 0 0` for a dark one | 0 to 255 each | 255 255 255 |
 | `flash_red`, `flash_green`, `flash_blue` | Only one part of that colour | 0 to 255 | 255 |
 
-Only the colour changes. How thick the smoke is, how strong the flash is and how long both last always stay the game's own, so nobody sees more or less than other players. Smoke gets its new colour right away, a flash from the next one on. Smoke from bullets and dust in the wind keep their colour.
+Only the colour changes. How thick the smoke is, how strong the flash is and how long both last always stay the game's own, so nobody sees more or less than other players. A cloud gets its new colour right away, the thin stream out of the grenade within a few seconds, a flash from the next one on. Smoke from bullets and dust in the wind keep their colour.
 
 ### Your own body
 

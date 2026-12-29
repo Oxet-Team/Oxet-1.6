@@ -4,6 +4,8 @@
 #include "setting.h"
 #include "screenfade.h"
 #include "triangleapi.h"
+#include "event_args.h"
+#include "r_efx.h"
 
 #include <cstddef>
 #include <map>
@@ -31,6 +33,9 @@ std::vector<std::string> g_typed;
 std::vector<float> g_said;   // every number the library hands to the engine, in order
 screenfade_t g_fade;
 template <class... A> void Nothing(A...) {}
+void *g_smokeTable[16], *g_dustTable[16];   // what makes one kind of puff different from another
+void **g_particles;
+std::map<std::string, void (*)(event_args_s *)> g_events;
 }
 
 int main(int argc, char **argv) {
@@ -54,24 +59,28 @@ int main(int argc, char **argv) {
     engine.Cmd_Argc = [] { return static_cast<int>(g_typed.size()); }; engine.Cmd_Argv = [](int i) { return const_cast<char *>(g_typed.at(i).c_str()); };
     engine.pfnConsolePrint = [](const char *t) { fputs(t, stdout); };
     engine.pfnGetScreenFade = [](screenfade_s *f) { *f = g_fade; }; engine.pfnSetScreenFade = [](screenfade_s *f) { g_fade = *f; };
+    static efx_api_t temporary; engine.pEfxAPI = &temporary;
+    engine.pfnHookEvent = [](char *n, void (*f)(event_args_s *)) { g_events[n] = f; };
     effects::SetEngine(&engine); effects::Register();
+    static cl_enginefunc_t list; list = engine; effects::WrapEngine(&list);
 
     void **particles = static_cast<void **>(reinterpret_cast<void *(*)(const char *, int *)>(GetProcAddress(library, "CreateInterface"))("create_particleman", nullptr));
     void **table = static_cast<void **>(*particles);
     reinterpret_cast<void(__thiscall *)(void *, cl_enginefunc_t *)>(table[1])(particles, &engine);
+    g_particles = particles;
     static_assert(offsetof(Puff, colour) == 0xB0 && offsetof(Puff, name) == 0xC8);
 
-    const auto show = [&](const char *name, float r, float g, float b) {
-        Puff p{};
+    const auto show = [&](void **kind, float r, float g, float b) {
+        Puff p{}; p.table = kind;
         p.renderFlags = 0x11C; p.size = 190; p.stretchX = p.stretchY = 1; p.brightness = 200; p.dies = 20; p.mode = 4; p.frame = 1;
-        p.colour[0] = r; p.colour[1] = g; p.colour[2] = b; strcpy(p.name, name);
+        p.colour[0] = r; p.colour[1] = g; p.colour[2] = b; strcpy(p.name, "particle");
         g_said.clear();
         reinterpret_cast<void(__thiscall *)(void *, void *)>(table[11])(particles, &p);
         Check(p.colour[0] == r && p.colour[1] == g && p.colour[2] == b, "a puff keeps its own colour afterwards");
         return g_said;
     };
     const auto type = [](std::vector<std::string> t) { g_typed = std::move(t); g_commands.at(g_typed[0])(); };
-    const auto before = show("particle_smokegren", 165, 165, 165), dust = show("wind_particle", 165, 165, 165), lighter = show("particle_smokegren", 175, 175, 175);
+    const auto before = show(g_smokeTable, 165, 165, 165), dust = show(g_dustTable, 165, 165, 165), lighter = show(g_smokeTable, 175, 175, 175);
     Check(before.size() > 10, "the library draws a puff");
     int at = -1; for (size_t i = 0; i + 3 < before.size() && at < 0; i++) if (fabsf(before[i] - 165) < .1f && fabsf(before[i + 1] - 165) < .1f && fabsf(before[i + 2] - 165) < .1f) at = static_cast<int>(i);
     Check(at >= 0, "and its colour is where the SDK says");
@@ -80,15 +89,18 @@ int main(int argc, char **argv) {
     void *const theirs = table[11];
     effects::HookSmoke();
     Check(table[11] != theirs, "Oxet steps into the library");
-    Check(show("particle_smokegren", 165, 165, 165) == before && show("particle_smokegren", 175, 175, 175) == lighter, "normal settings change nothing at all");
+    // The game makes a puff of its own kind when a smoke grenade goes off.
+    list.pfnHookEvent(const_cast<char *>("events/createsmoke.sc"), [](event_args_s *) { *static_cast<void **>(reinterpret_cast<void *(__thiscall *)(void *, int)>((*reinterpret_cast<void ***>(g_particles))[8])(g_particles, 0x130)) = g_smokeTable; });
+    reinterpret_cast<void(__thiscall *)(void *, unsigned long)>(table[6])(particles, 0x130); g_events.at("events/createsmoke.sc")(nullptr);
+    Check(show(g_smokeTable, 165, 165, 165) == before && show(g_smokeTable, 175, 175, 175) == lighter, "normal settings change nothing at all");
     type({"smoke_color", "255", "40", "0"});
-    auto after = show("particle_smokegren", 165, 165, 165);
+    auto after = show(g_smokeTable, 165, 165, 165);
     Check(fabsf(after[at] - 255) < .1f && fabsf(after[at + 1] - 40) < .1f && fabsf(after[at + 2]) < .1f, "smoke gets the new colour");
     Check(after[at + 3] == before[at + 3], "and stays just as thick");
     for (int i = 0; i < 3; i++) after[at + i] = before[at + i];
     Check(after == before, "nothing else about it changes");
-    Check(show("wind_particle", 165, 165, 165) == dust, "dust in the wind keeps its colour");
-    type({"smoke_color", "0", "0", "0"}); after = show("particle_smokegren", 165, 165, 165); Check(after[at] < 1 && after[at + 3] == before[at + 3], "black smoke is black and just as thick");
+    Check(show(g_dustTable, 165, 165, 165) == dust, "dust in the wind keeps its colour");
+    type({"smoke_color", "0", "0", "0"}); after = show(g_smokeTable, 165, 165, 165); Check(after[at] < 1 && after[at + 3] == before[at + 3], "black smoke is black and just as thick");
 
     const auto flash = [&](byte r, byte g, byte b, byte a, int flags) { g_fade = {3, 9, 12, 4, r, g, b, a, flags}; const screenfade_t was = g_fade; effects::ColourFlash(); screenfade_t now = g_fade; now.fader = was.fader; now.fadeg = was.fadeg; now.fadeb = was.fadeb; Check(!memcmp(&now, &was, sizeof was), "a flash keeps its strength and its time"); return g_fade.fader << 16 | g_fade.fadeg << 8 | g_fade.fadeb; };
     Check(flash(255, 255, 255, 255, 0) == 0xFFFFFF, "a flash is white by default");
@@ -97,7 +109,7 @@ int main(int argc, char **argv) {
     Check(flash(255, 0, 0, 100, 0) == 0xFF0000 && flash(0, 0, 0, 255, 0) == 0 && flash(255, 255, 255, 0, 0) == 0xFFFFFF && flash(255, 255, 255, 255, 2) == 0xFFFFFF, "other fades stay as they are");
 
     type({"effects_help"}); type({"effects_reset"});
-    Check(g_vars["smoke_red"].value == 165 && g_vars["flash_blue"].value == 255 && show("particle_smokegren", 175, 175, 175) == lighter, "effects_reset puts both back");
+    Check(g_vars["smoke_red"].value == 165 && g_vars["flash_blue"].value == 255 && show(g_smokeTable, 175, 175, 175) == lighter, "effects_reset puts both back");
     effects::UnhookSmoke(); Check(table[11] == theirs, "leaving puts the library back");
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed != 0;

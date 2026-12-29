@@ -2,9 +2,13 @@
 //   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
+#include "effects.h"
 #include "gl_2d.h"
 #include "setting.h"
 #include "FileSystem.h"
+#include "event_args.h"
+#include "triangleapi.h"
+#include "r_efx.h"
 
 #include <algorithm>
 #include <array>
@@ -27,6 +31,13 @@ std::map<std::string, pfnUserMsgHook> g_hooks;
 std::vector<std::string> g_typed;
 char g_nothing[65536];
 float g_now = 100;
+// For the smoke: what the game asks the engine to draw.
+std::map<std::string, void (*)(event_args_s *)> g_events;
+model_s g_model;
+TEMPENTITY g_stream[64];
+int g_streams;
+struct Ink { float r, g, b, a; };
+std::vector<Ink> g_puffs;
 cl_entity_t g_entities[33];
 cvar_t *Var(const char *name, const char *value = "0") {
     const auto [it, made] = g_vars.try_emplace(name);
@@ -144,8 +155,25 @@ int main(int argc, char **argv) {
 
     static cl_enginefunc_t engine;
     for (void **p = reinterpret_cast<void **>(&engine), **end = p + sizeof engine / 4; p < end; p++) *p = reinterpret_cast<void *>(Nothing<0>);
+    // The functions for smoke. Real ones, because the game uses what they answer.
+    static triangleapi_t triangles; static efx_api_t temporary;
+    for (void **p = reinterpret_cast<void **>(&triangles), **end = p + sizeof triangles / 4; p < end; p++) *p = reinterpret_cast<void *>(Nothing<2>);
+    for (void **p = reinterpret_cast<void **>(&temporary), **end = p + sizeof temporary / 4; p < end; p++) *p = reinterpret_cast<void *>(Nothing<3>);
+    triangles.Color4f = [](float r, float g, float b, float a) { g_puffs.push_back({r * 255, g * 255, b * 255, a * 255}); };
+    triangles.LightAtPoint = [](float *, float *v) { v[0] = v[1] = v[2] = 120; }; triangles.BoxInPVS = [](float *, float *) { return 1; };
+    // A camera in the middle of the world that looks along x. Puffs outside its view are not drawn.
+    triangles.GetMatrix = [](const int which, float *m) {
+        const float view[] = {0, 0, -1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1}, lens[] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1.002f, -1, 0, 0, -8.008f, 0};
+        memcpy(m, which == GL_PROJECTION_MATRIX ? lens : view, sizeof view);
+    };
+    temporary.R_DefaultSprite = [](float *, int, float) -> TEMPENTITY * { return g_streams < 64 ? &g_stream[g_streams++] : nullptr; };
+    engine.pfnHookEvent = [](char *n, void (*f)(event_args_s *)) { g_events[n] = f; };
+    engine.GetSpritePointer = [](HSPRITE s) -> const model_s * { strcpy(g_model.name, g_pictures[s].name.c_str()); g_model.numframes = 2; return &g_model; };
+    engine.COM_ExpandFilename = [](const char *name, char *out, int size) { snprintf(out, size, "%s\\valve\\%s", g_game.c_str(), name); return GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES ? 1 : 0; };
+    engine.pfnAngleVectors = [](const float *, float *f, float *r, float *u) { const float x[] = {1, 0, 0}, y[] = {0, -1, 0}, z[] = {0, 0, 1}; if (f) memcpy(f, x, 12); if (r) memcpy(r, y, 12); if (u) memcpy(u, z, 12); };
+    engine.pfnRandomFloat = [](float a, float b) { return a + (b - a) * rand() / RAND_MAX; }; engine.pfnRandomLong = reinterpret_cast<decltype(engine.pfnRandomLong)>(+[](int a, int b) { return a + rand() % (b - a + 1); });
     static void *api[128]; for (void *&p : api) p = reinterpret_cast<void *>(Nothing<1>);
-    engine.pTriAPI = reinterpret_cast<triangleapi_s *>(api); engine.pEfxAPI = reinterpret_cast<efx_api_s *>(api); engine.pEventAPI = reinterpret_cast<event_api_s *>(api); engine.pDemoAPI = reinterpret_cast<demo_api_s *>(api); engine.pNetAPI = reinterpret_cast<net_api_s *>(api);
+    engine.pTriAPI = &triangles; engine.pEfxAPI = &temporary; engine.pEventAPI = reinterpret_cast<event_api_s *>(api); engine.pDemoAPI = reinterpret_cast<demo_api_s *>(api); engine.pNetAPI = reinterpret_cast<net_api_s *>(api);
     engine.pfnRegisterVariable = [](char *n, char *v, int) { return Var(n, v); }; engine.pfnGetCvarPointer = [](const char *n) { return Var(n); };
     engine.pfnGetCvarFloat = [](char *n) { return Var(n)->value; }; engine.pfnGetCvarString = [](char *n) { return Var(n)->string; };
     engine.Cvar_SetValue = [](char *n, float v) { Var(n)->value = v; };
@@ -170,8 +198,10 @@ int main(int argc, char **argv) {
     Var("hud_draw", "1"); Var("crosshair", "1");
 
     static cl_enginefunc_t list; list = engine;
-    hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
+    effects::SetEngine(&engine); effects::Register();
+    hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list); effects::WrapEngine(&list);
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
+    effects::HookSmoke();
 
     // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
     FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
@@ -284,6 +314,36 @@ int main(int argc, char **argv) {
     Send("HideWeapon", {8 | 16 | 32}); redraw(); Check(!now.part[kHealth].shown && !now.part[kArmor].shown && !now.part[kTimer].shown && !now.part[kMoney].shown, "what the server hides stays hidden"); Send("HideWeapon", {0});
     Var("hud_draw")->value = 0; redraw(); Check(!now.part[kHealth].shown && !now.part[kAmmo].shown, "hud_draw 0 hides Oxet's HUD too"); Var("hud_draw")->value = 1;
     const unsigned bits = me.iWeaponBits; me.iWeaponBits = 0; redraw(); Check(!now.part[kHealth].shown && now.part[kTimer].shown && now.above > 0 && now.below > 0, "spectating leaves room for the two bars"); me.iWeaponBits = bits;
+
+    // A smoke grenade, set off by the game itself. A puff made by hand is not enough: the real ones carry another name.
+    {
+        const auto smoke = [&](const char *event, int burst, float x, float y, float z) {
+            *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[] { return 1; });   // "yes, a graphics card draws this"
+            event_args_t args{}; args.origin[0] = x; args.origin[1] = y; args.origin[2] = z; args.iparam1 = 4; args.iparam2 = burst;
+            srand(5); g_streams = 0; for (TEMPENTITY &t : g_stream) t = {};
+            Check(g_events.count(event) != 0, std::string("the game listens to ") + event); g_events[event](&args);
+            g_puffs.clear(); for (int i = 0; i < 3; i++) { g_now += .1f; reinterpret_cast<void (*)()>(get("HUD_DrawTransparentTriangles"))(); }
+            *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
+        };
+        const char *const grenade = "events/createsmoke.sc";
+        const auto grey = [](float r, float g, float b) { return r > 150 && r < 180 && fabsf(r - g) < 1 && fabsf(r - b) < 1; };
+        const auto purple = [](float r, float g, float b) { return fabsf(r - 200) < 16 && fabsf(g - 30) < 4 && fabsf(b - 240) < 17; };
+        const auto each = [&](auto is) { return !g_puffs.empty() && std::all_of(g_puffs.begin(), g_puffs.end(), [&](const Ink &i) { return is(i.r, i.g, i.b); }); };
+        const auto eachStream = [&](auto is) { return g_streams > 0 && std::all_of(g_stream, g_stream + g_streams, [&](const TEMPENTITY &t) { const auto &c = t.entity.curstate.rendercolor; return is(c.r, c.g, c.b); }); };
+        smoke(grenade, 1, 400, 0, 0); printf("a grenade makes %zu puffs, the first is %.0f %.0f %.0f\n", g_puffs.size(), g_puffs.empty() ? 0 : g_puffs[0].r, g_puffs.empty() ? 0 : g_puffs[0].g, g_puffs.empty() ? 0 : g_puffs[0].b);
+        Check(each(grey), "the cloud is grey by default");
+        smoke(grenade, 0, 400, 0, 0); Check(eachStream(grey), "the stream is grey by default");
+        g_vars["smoke_red"].value = 200; g_vars["smoke_green"].value = 30; g_vars["smoke_blue"].value = 240;
+        const auto draw = [&] { g_puffs.clear(); reinterpret_cast<void (*)()>(get("HUD_DrawTransparentTriangles"))(); std::vector<float> thick; for (const Ink &i : g_puffs) thick.push_back(i.a); return thick; };
+        const auto coloured = draw(); Check(each(purple), "a cloud that is already there gets the new colour");
+        g_vars["smoke_red"].value = g_vars["smoke_green"].value = g_vars["smoke_blue"].value = 165;
+        Check(draw() == coloured && each(grey), "and is exactly as thick as without it");
+        g_vars["smoke_red"].value = 200; g_vars["smoke_green"].value = 30; g_vars["smoke_blue"].value = 240;
+        smoke(grenade, 1, 400, 0, 0); Check(each(purple), "a new cloud too");
+        smoke(grenade, 0, 400, 0, 0); Check(eachStream(purple), "and the stream");
+        smoke("events/createexplo.sc", 0, 0, 0, 0); Check(eachStream(grey), "smoke of an explosion stays grey");
+        g_commands.at("effects_reset")();
+    }
 
     // Commands.
     g_typed = {"hud_color", "0", "200", "255"}; g_commands.at("hud_color")(); Check(Var("hud_red")->value == 0 && Var("hud_blue")->value == 255 && Var("hud_same_color")->value == 1, "hud_color sets every part");

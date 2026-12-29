@@ -9,7 +9,7 @@
 #include "raytracing.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.9.0"
+#define OXET_VERSION "0.9.1"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -31,6 +31,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
     radar::WrapEngine(list);
     hud::WrapEngine(list);
+    effects::WrapEngine(list);
     const int ok = original::Initialize(list, version);
     effects::HookSmoke();
     return ok;
