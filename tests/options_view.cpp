@@ -316,9 +316,10 @@ int main(int argc, char **argv) {
     pick("crosshair_style", 2); const auto spread = example("example_spread"); bool spreads = false; for (int i = 0; i < 5 && !spreads; i++) { Sleep(400); spreads = example("example_spread2") != spread; } Check(spreads, "a crosshair that spreads moves in its example");
     const auto visible = [&](const char *name) { return Virtual<bool>(30, find(name)); };
     Check(visible("crosshair_size") && !visible("scope_dot"), "at first the sliders are for the normal crosshair");
-    pick("OxetCrosshairPart", 1); frame(); Check(!visible("crosshair_size") && !visible("crosshair_style") && visible("scope_dot") && visible("scope_t"), "the list switches to the sniper scope");
-    const auto scoped = example("example_scope"); slide("scope_red", 255); slide("scope_thickness", 3); slide("scope_dot", 6); slide("scope_outline", 1); Check(example("example_scope2") != scoped, "the scope example shows your choice");
-    slide("scope_gap", 60); slide("scope_length", 50); example("example_scope3"); pick("OxetCrosshairPart", 0); frame();
+    pick("OxetCrosshairPart", 1); frame(); Check(!visible("crosshair_size") && !visible("crosshair_style") && visible("scope_style") && visible("scope_t") && !visible("scope_dot"), "the list switches to the sniper scope");
+    const auto scoped = example("example_scope"); slide("scope_red", 255); Check(example("example_scope0") == scoped, "it shows the game's own until you choose yours"); pick("scope_style", 1); Check(example("example_scope1") != scoped, "yours shows up"); slide("scope_thickness", 3); slide("scope_outline", 1); slide("scope_gap_x", 0); slide("scope_gap_y", 0); const auto joined = example("example_scope2");
+    slide("scope_gap_x", 30); slide("scope_length", 50); example("example_scope3"); pick("OxetCrosshairPart", 2); frame(); Check(visible("scope_dot") && visible("scope_dot_red") && !visible("scope_red") && !visible("crosshair_red"), "the dot has its own page");
+    slide("scope_dot", 6); slide("scope_dot_green", 255); Check(example("example_scope4") != joined, "the dot shows in the example"); pick("OxetCrosshairPart", 0); frame();
     Call(0x78860, sections, 2);
     const auto held = example("example_viewmodel"); Sleep(100); Check(example("example_viewmodel") == held, "the weapon stands still");
     slide("viewmodel_bob", 2); const auto walking = example("example_walk"); Sleep(200); Check(example("example_walk2") != walking, "it moves for a moment when you change the walking movement");

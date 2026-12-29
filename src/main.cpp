@@ -11,7 +11,7 @@
 #include "scope.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.11.0"
+#define OXET_VERSION "0.12.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -37,6 +37,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     hud::WrapEngine(list);
     killfeed::WrapEngine(list);
     effects::WrapEngine(list);
+    scope::WrapEngine(list);
     const int ok = original::Initialize(list, version);
     effects::HookSmoke();
     return ok;

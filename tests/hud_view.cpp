@@ -131,6 +131,7 @@ template <int Slot, size_t... N> void *Pick(int count, std::index_sequence<N...>
 }
 template <size_t... S> void FillTable(void **table, const char *counts, std::index_sequence<S...>) { ((table[S] = Pick<static_cast<int>(S)>(counts[S] - '0', std::make_index_sequence<10>{})), ...); }
 // The two functions the scope's lines are drawn with.
+struct { HSPRITE sprite; wrect_t from; } g_crosshair;   // the picture the engine shows in the middle
 struct Rect { int x0, y0, x1, y1, r, g, b, a; bool operator==(const Rect &) const = default; };
 std::vector<Rect> g_rects;
 int g_rectInk[4];
@@ -212,6 +213,7 @@ int main(int argc, char **argv) {
     engine.pfnSPR_Frames = [](HSPRITE) { return 8; }; engine.pfnSPR_Height = [](HSPRITE s, int) { return g_pictures[s].height; }; engine.pfnSPR_Width = [](HSPRITE s, int) { return g_pictures[s].width; };
     engine.pfnSPR_Set = [](HSPRITE s, int r, int g, int b) { g_ink = {s, r, g, b}; };
     engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = DrawSprite;
+    engine.pfnSetCrosshair = [](HSPRITE s, wrect_t from, int, int, int) { g_crosshair = {s, from}; };
     engine.pfnFillRGBA = Fill; engine.pfnFillRGBABlend = FillBlend;
     engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return 8; };
     engine.pfnDrawConsoleString = SayText; engine.pfnDrawConsoleStringLen = TextSize; engine.pfnDrawSetTextColor = [](float r, float g, float b) { g_textInk[0] = r; g_textInk[1] = g; g_textInk[2] = b; };
@@ -230,7 +232,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::SetEngine(&engine); scope::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -264,6 +266,7 @@ int main(int argc, char **argv) {
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
         g_drawn = g_lines = g_letters = 0; g_said.clear(); g_rects.clear(); windows = &quietTable;
         hud::BeforeRedraw(); killfeed::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw();
+        if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
         return p;
@@ -381,35 +384,6 @@ int main(int argc, char **argv) {
         g_commands.at("effects_reset")();
     }
 
-    // The scope of a sniper rifle.
-    {
-        int &fov = *reinterpret_cast<int *>(dll + 0x121588);
-        const auto card = [&](bool yes) { *reinterpret_cast<void **>(dll + 0x13D5A8) = yes ? reinterpret_cast<void *>(+[] { return 1; }) : reinterpret_cast<void *>(+[]() -> void * { return nullptr; }); };
-        const auto normal_ = [&] { for (const char *n : scope::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
-        const auto look = [&](int zoom) { Send("SetFOV", {zoom}); const Pixels p = still(); const int seen = fov; Send("SetFOV", {90}); Check(seen == zoom, "the zoom stays"); return p; };
-        set("scope_red", 255); look(90); Check(g_rects.empty(), "without a scope there are no lines"); look(55); Check(g_rects.empty(), "and none on rifles that only zoom a little"); normal_();
-        for (const bool yes : {true, false}) {
-            card(yes); normal_();
-            save("scope_game", look(40)); const std::vector<Rect> own_ = g_rects;
-            Check(own_.size() == 8, "the game draws four lines and four black boxes, " + std::to_string(own_.size()));
-            if (own_.size() != 8) continue;
-            if (yes) for (const Rect &r : own_) printf("  %d %d %d %d  %d %d %d %d\n", r.x0, r.y0, r.x1, r.y1, r.r, r.g, r.b, r.a);
-            set("scope_red", 40); set("scope_green", 255); set("scope_blue", 60); save("scope_green", look(10));
-            Check(g_rects.size() == 8 && std::equal(own_.begin() + 4, own_.end(), g_rects.begin() + 4), "the black around the scope is exactly the game's");
-            const int s = 10 * H / 480;
-            Check(g_rects[0].r == 40 && g_rects[0].g == 255 && g_rects[3].b == 60, "the lines have your colour");
-            bool gapSame = true; for (int i = 0; i < 4; i++) gapSame &= g_rects[i].x1 <= W / 2 - s || g_rects[i].x0 >= W / 2 + s || g_rects[i].y1 <= H / 2 - s || g_rects[i].y0 >= H / 2 + s;
-            Check(gapSame, "and the game's own gap"); const auto near_ = [](int p, int q) { return abs(p - q) <= 1; }; const Rect *g = g_rects.data(), *o = own_.data(); Check(near_(g[3].y1, o[0].y1) && near_(g[2].y0, o[1].y0) && near_(g[0].x1, o[2].x1) && near_(g[1].x0, o[3].x0) && near_(g[3].x0, o[0].x0) && near_(g[0].y0, o[2].y0), "within a pixel of where the game has them");
-            set("scope_thickness", 4); set("scope_outline", 1); set("scope_dot", 6); set("scope_gap", 30); set("scope_length", 50); set("scope_t", 1); set("scope_alpha", 200); save("scope_all", look(40));
-            Check(std::equal(own_.end() - 4, own_.end(), g_rects.end() - 4), "whatever you choose, the black stays"); int middle = 0; for (const Rect &r : g_rects) middle += r.x0 == W / 2 - 3 && r.x1 == W / 2 + 3 && r.y0 == H / 2 - 3 && r.y1 == H / 2 + 3 && r.a == 200; Check(middle == 1, "the dot is exactly in the middle");
-            Check(g_surface == g_surfaceTable, "the engine has its own functions back");
-        }
-        // Something else that starts like the first line.
-        normal_(); set("scope_red", 9); g_rects.clear(); scope::BeforeRedraw(&g_surface); const auto box_ = [&](int a, int b, int c, int d) { reinterpret_cast<void(__thiscall *)(void *, int, int, int, int)>(g_surface[9])(&g_surface, a, b, c, d); };
-        box_(W / 2, 0, W / 2 + 1, 100); box_(5, 5, 9, 9); box_(W / 2, 0, W / 2 + 1, 50); Check(g_rects.size() == 2, "other boxes are drawn as always"); scope::AfterRedraw(); Check(g_rects.size() == 3 && g_rects[2].y1 == 50, "and none gets lost");
-        g_typed = {"scope_color", "1", "2", "3"}; g_commands.at("scope_color")(); Check(Var("scope_green")->value == 2, "scope_color sets all three"); g_commands.at("scope_reset")(); Check(Var("scope_green")->value == 0, "scope_reset"); card(false); redraw();
-    }
-
     // The killfeed: real deaths, sent to the game the way a server does.
     {
         for (int i = 1; i <= 5; i++) *reinterpret_cast<short *>(dll + 0x12F44A + i * 116) = static_cast<short>(g_players[i].team);
@@ -472,6 +446,56 @@ int main(int argc, char **argv) {
     const double ours = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 300;
     console.clear(); g_commands.at("hud_help")(); puts(console.c_str());
     g_commands.at("hud_reset")(); redraw(); Check(Var("hud_style")->value == 0 && g_lines == 1 && g_letters == 1, "hud_reset gives back the game's own");
+    // The scope of a sniper rifle.
+    {
+        int &fov = *reinterpret_cast<int *>(dll + 0x121588);
+        const auto card = [&](bool yes) { *reinterpret_cast<void **>(dll + 0x13D5A8) = yes ? reinterpret_cast<void *>(+[] { return 1; }) : reinterpret_cast<void *>(+[]() -> void * { return nullptr; }); };
+        const auto normal_ = [&] { for (const char *n : scope::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto zoomIn = [&](int zoom) { Send("SetFOV", {zoom}); Send("CurWeapon", {1, 18, 10}); };
+        const auto look = [&](int zoom) { zoomIn(zoom); const Pixels p = still(); const int seen = fov; Check(seen == zoom, "the zoom stays"); return p; };
+        const auto old = [] { return g_crosshair.sprite > 0 && g_pictures[g_crosshair.sprite].name.find("sniper_scope") != std::string::npos; };
+        weapon("weapon_awp", 1, 0, 18, 30, 10); set("scope_red", 255); set("scope_style", 1);
+        look(90); Check(g_rects.empty() && !old(), "without a scope there are no lines"); look(55); Check(g_rects.empty(), "and none on rifles that only zoom a little"); normal_();
+        for (const bool yes : {true, false}) {
+            card(yes); normal_(); set("scope_red", 40);
+            const Pixels game = look(40); save("scope_game", game); const std::vector<Rect> own_ = g_rects;
+            Check(own_.size() == 8, "the game draws four lines and four black boxes, " + std::to_string(own_.size())); Check(old(), "and its old picture on top");
+            if (own_.size() != 8) continue;
+            const std::vector<Rect> black(own_.begin() + 4, own_.end());
+            const auto ours = [&] { Check(g_rects.size() >= 4 && std::equal(black.begin(), black.end(), g_rects.end() - 4), "the black around the scope is exactly the game's"); return std::vector<Rect>(g_rects.begin(), g_rects.end() - 4); };
+            set("scope_style", 1); save("scope_yours", still()); Check(!old(), "with yours the old picture goes, even while zoomed in");
+            std::vector<Rect> l = ours(); Check(l.size() == 4 && l[0].r == 40, "four lines in your colour");
+            const auto near_ = [](int p, int q) { return abs(p - q) <= 1; };
+            for (const Rect &r : own_) if (&r - own_.data() < 4) Check(std::any_of(l.begin(), l.end(), [&](const Rect &m) { return r.x1 - r.x0 == 1 ? near_(m.x0, r.x0) && m.x1 - m.x0 == 1 && (r.y0 ? near_(m.y0, r.y0) : near_(m.y1, r.y1)) : near_(m.y0, r.y0) && m.y1 - m.y0 == 1 && (r.x0 ? near_(m.x0, r.x0) : near_(m.x1, r.x1)); }), "a line is within a pixel of where the game has it");
+            look(90); look(40); Check(!old(), "it stays away after zooming again"); set("scope_style", 0); Check(still() == game && old(), "and the game's own comes back exactly");
+
+            // Gaps. No gap means no hole, and nothing twice, so see-through lines are even.
+            set("scope_style", 1); set("scope_thickness", 3); set("scope_alpha", 100);
+            const auto covered = [&](const std::vector<Rect> &rects, int x, int y) { int n = 0; for (const Rect &r : rects) n += x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; return n; };
+            for (const int gx : {0, 10}) for (const int gy : {0, 10}) for (const int tee : {0, 1}) for (const int edge : {0, 2}) {
+                set("scope_gap_x", float(gx)); set("scope_gap_y", float(gy)); set("scope_t", float(tee)); set("scope_outline", float(edge)); still(); l = ours();
+                bool once = true; for (int y = H / 2 - 60; y < H / 2 + 60; y++) for (int x = W / 2 - 60; x < W / 2 + 60; x++) once &= covered(l, x, y) <= 1;
+                Check(once, "no spot is drawn twice");
+                Check((covered(l, W / 2, H / 2) == 1) == (!gx || !gy), "without a gap the lines go through the middle");
+                Check(covered(l, W / 2 - 5, H / 2) == (gx ? 0 : 1) && covered(l, W / 2 + 5, H / 2) == (gx ? 0 : 1), "the gap at the sides is yours"); Check(covered(l, W / 2, H / 2 + 5) == (gy ? 0 : 1), "and the one below");
+                Check(covered(l, W / 2, H / 2 - 5) == (gy || tee ? 0 : 1), "and the one above");
+                if (!tee && edge && !gx && !gy) save("scope_nogap", still());
+            }
+            // The dot has its own colour. Without lines it is all that is left.
+            set("scope_length", 0); still(); Check(ours().empty(), "no lines and no dot: nothing at all");
+            set("scope_dot", 6); set("scope_outline", 0); set("scope_dot_red", 10); set("scope_dot_green", 200); set("scope_dot_blue", 250); still(); l = ours();
+            Check(l.size() == 1 && l[0] == Rect{W / 2 - 3, H / 2 - 3, W / 2 + 3, H / 2 + 3, 10, 200, 250, 255}, "only the dot, exactly in the middle, in its own colour");
+            set("scope_length", 50); set("scope_outline", 1); set("scope_alpha", 255); set("scope_gap_x", 30); set("scope_gap_y", 5); save("scope_all", still());
+            Check(g_surface == g_surfaceTable, "the engine has its own functions back");
+        }
+        // Something else that starts like the first line.
+        Send("SetFOV", {90}); normal_(); set("scope_style", 1); g_rects.clear(); scope::BeforeRedraw(&g_surface); const auto box_ = [&](int a, int b, int c, int d) { reinterpret_cast<void(__thiscall *)(void *, int, int, int, int)>(g_surface[9])(&g_surface, a, b, c, d); };
+        box_(W / 2, 0, W / 2 + 1, 100); box_(5, 5, 9, 9); box_(W / 2, 0, W / 2 + 1, 50); Check(g_rects.size() == 2, "other boxes are drawn as always"); scope::AfterRedraw(); Check(g_rects.size() == 3 && g_rects[2].y1 == 50, "and none gets lost");
+        g_typed = {"scope_color", "1", "2", "3"}; g_commands.at("scope_color")(); Check(Var("scope_green")->value == 2, "scope_color sets all three"); g_typed = {"scope_dot_color", "4", "5", "6"}; g_commands.at("scope_dot_color")(); Check(Var("scope_dot_blue")->value == 6 && Var("scope_blue")->value == 3, "scope_dot_color only the dot's");
+        g_typed = {"scope_gap", "0"}; g_commands.at("scope_gap")(); Check(!Var("scope_gap_x")->value && !Var("scope_gap_y")->value, "scope_gap sets both gaps");
+        g_commands.at("scope_reset")(); Check(Var("scope_green")->value == 0 && Var("scope_gap_y")->value == 10, "scope_reset"); card(false); Send("CurWeapon", {1, 28, 30}); redraw();
+    }
+
     printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, ours);
     fflush(stdout); TerminateProcess(GetCurrentProcess(), g_failed != 0);
 }

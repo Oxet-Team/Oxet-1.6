@@ -84,7 +84,7 @@ const Control kControls[] = {
     {0, 1, Kind::Check, "firstperson_body", "See your own body"},
     {0, 1, Kind::Slider, "firstperson_body_back", "Body distance behind your eyes"},
 
-    {1, 0, Kind::List, kWhichCrosshair, "Change", 0, {"Normal crosshair", "Sniper scope"}},
+    {1, 0, Kind::List, kWhichCrosshair, "Change", 0, {"Normal crosshair", "Sniper scope", "Scope dot"}},
     {1, 0, Kind::List, "crosshair_style", "Crosshair", 0, {"The game's own", "Oxet, stands still", "Oxet, spreads out"}, 0, 1},
     {1, 0, Kind::Slider, "crosshair_size", "Length", 0, {}, 0, 1},
     {1, 0, Kind::Slider, "crosshair_gap", "Gap", 0, {}, 0, 1},
@@ -96,16 +96,22 @@ const Control kControls[] = {
     {1, 1, Kind::Slider, "crosshair_alpha", "Opacity", 0, {}, 0, 1},
     {1, 1, Kind::Check, "crosshair_dot", "Dot in the middle", 0, {}, 0, 1},
     {1, 1, Kind::Check, "crosshair_t", "No top line", 0, {}, 0, 1},
+    {1, 0, Kind::List, "scope_style", "Scope", 0, {"The game's own", "Only yours"}, 0, 2},
     {1, 0, Kind::Slider, "scope_length", "Length", 0, {}, 0, 2},
-    {1, 0, Kind::Slider, "scope_gap", "Gap", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_gap_x", "Gap, left and right", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_gap_y", "Gap, top and bottom", 0, {}, 0, 2},
     {1, 0, Kind::Slider, "scope_thickness", "Thickness", 0, {}, 0, 2},
-    {1, 0, Kind::Slider, "scope_outline", "Black edge", 0, {}, 0, 2},
-    {1, 0, Kind::Slider, "scope_dot", "Dot in the middle", 0, {}, 0, 2},
     {1, 1, Kind::Slider, "scope_red", "Red", 0, {}, 0, 2},
     {1, 1, Kind::Slider, "scope_green", "Green", 0, {}, 0, 2},
     {1, 1, Kind::Slider, "scope_blue", "Blue", 0, {}, 0, 2},
     {1, 1, Kind::Slider, "scope_alpha", "Opacity", 0, {}, 0, 2},
+    {1, 1, Kind::Slider, "scope_outline", "Black edge", 0, {}, 0, 2},
     {1, 1, Kind::Check, "scope_t", "No top line", 0, {}, 0, 2},
+    {1, 0, Kind::Slider, "scope_dot", "Size, 0 is none", 0, {}, 0, 3},
+    {1, 0, Kind::Slider, "scope_dot_alpha", "Opacity", 0, {}, 0, 3},
+    {1, 1, Kind::Slider, "scope_dot_red", "Red", 0, {}, 0, 3},
+    {1, 1, Kind::Slider, "scope_dot_green", "Green", 0, {}, 0, 3},
+    {1, 1, Kind::Slider, "scope_dot_blue", "Blue", 0, {}, 0, 3},
 
     {2, 0, Kind::Slider, "viewmodel_offset_x", "Left or right", 1},
     {2, 0, Kind::Slider, "viewmodel_offset_y", "Back or forward", 1},
@@ -247,7 +253,7 @@ void WriteCaptions() {
     for (int s = 0; s < kPages; s++) {
         if (!g_captions[s]) continue;
         const char *text = "";
-        if (s == 1) text = Chosen(kWhichCrosshair) >= .5f ? "Top: the whole scope.\nBelow: the middle at its real size." : Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
+        if (s == 1) text = Chosen(kWhichCrosshair) >= .5f ? (Chosen("scope_style") < .5f ? "This is the game's own. In Sniper\nscope, choose Only yours." : "Top: the whole scope.\nBelow: the middle at its real size.") : Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";

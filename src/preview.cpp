@@ -44,14 +44,18 @@ Colour Scene(float x, float y, float turned) {
 }
 
 // ---------- crosshair ----------
+bool ReadSprite(const char *name, int &width, int &height, std::vector<uint8_t> &rgb);
+struct { bool tried; int width, height; std::vector<uint8_t> rgb; } g_oldScope;
+
 // Top: the whole scope. Below: its middle at its real size.
 void DrawScope(Canvas &to, int screenHeight, const preview::Value &value) {
     constexpr int kClose = 64, space = 6;
+    if (!g_oldScope.tried) { g_oldScope.tried = true; ReadSprite("sprites/sniper_scope.spr", g_oldScope.width, g_oldScope.height, g_oldScope.rgb); }
     constexpr float kZoom = .45f;   // the scene looks closer through a scope
     const int tall = to.height - kClose - space, below = tall + space, H = std::max(screenHeight, 1), W = H;
     const float small = static_cast<float>(tall) / H, radius = scope::Radius(H) * small, cx = to.width / 2.f, cy = tall / 2.f;
     const auto lines = [&](float middleX, float middleY, float scale, int top, int bottom) {
-        scope::Paint(value, W, H, [&](int x, int y, int w, int h, int r, int g, int b, int a) {
+        const auto box = [&](int x, int y, int w, int h, int r, int g, int b, int a) {
             float x0 = middleX + (x - W / 2) * scale, y0 = middleY + (y - H / 2) * scale, x1 = x0 + w * scale, y1 = y0 + h * scale;
             // On the small screen a thin line would nearly vanish, so there it gets a whole pixel.
             if (x1 - x0 < 1) { x0 = floorf(x0); x1 = x0 + 1; }
@@ -60,7 +64,14 @@ void DrawScope(Canvas &to, int screenHeight, const preview::Value &value) {
                 const float covered = (std::min(x1, i + 1.f) - std::max(x0, static_cast<float>(i))) * (std::min(y1, j + 1.f) - std::max(y0, static_cast<float>(j)));
                 to.Put(i, j, Mix(to.Get(i, j), {float(r), float(g), float(b)}, std::clamp(covered, 0.f, 1.f) * a / 255));
             }
-        });
+        };
+        scope::Paint(value, W, H, box);
+        if (value("scope_style") >= .5f) return;
+        const auto &old = g_oldScope;   // the game's own has its picture on top. White is see-through
+        if (!old.rgb.empty()) for (int y = 0; y < old.height; y++) for (int x = 0; x < old.width; x++) {
+            const uint8_t *p = &old.rgb[(static_cast<size_t>(y) * old.width + x) * 3];
+            if (p[0] + p[1] + p[2] < 750) box(W / 2 + x - old.width / 2, H / 2 + y - old.height / 2, 1, 1, p[0], p[1], p[2], 255);
+        }
     };
     for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         if (y < tall) to.Put(x, y, Scene((x * 2.f - to.width) / to.width * kZoom, (y * 2.f - tall) / to.width * kZoom, 0));

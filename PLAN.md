@@ -15,7 +15,7 @@ The first plan was too much at once. We build one small group of console command
 | Extra | Your own body in first person | Built. Not yet tried in play |
 | Extra | Ray tracing | Built. Not yet tried in play |
 | Extra | Your own HUD: health, armor, ammo, money and timer, in the game's look or Oxet's | Built. Not yet tried in play |
-| Extra | Scope crosshair for sniper rifles: length, gap, thickness, dot, outline, colour | Built. Not yet tried in play |
+| Extra | Scope crosshair for sniper rifles: the old one off, length, gaps, thickness, outline, colour, a dot with its own colour | Built. Not yet tried in play |
 | Extra | Killfeed: place, size, time, colors, a box around your own kills | Built. Not yet tried in play |
 | Extra | Smoke and flash colors, never thinner or shorter | Built. Not yet tried in play |
 | 4 | Chosen after step 3 | |

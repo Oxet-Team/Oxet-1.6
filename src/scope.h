@@ -1,5 +1,6 @@
-// The crosshair inside a sniper rifle's scope: the game's four thin black lines, the way you want them.
-// Only the lines. The black around the scope stays the game's own, so nobody sees more than other players.
+// The crosshair inside a sniper rifle's scope. The game has two there: four thin lines, and a picture of a cross with a red dot.
+// With scope_style 1 both make way for yours.
+// Only the crosshair. The black around the scope stays the game's own, so nobody sees more than other players.
 #pragma once
 #include "sdk.h"
 
@@ -9,6 +10,7 @@
 namespace scope {
 void SetEngine(const cl_enginefunc_t *engine);
 void Register();                    // adds the console commands
+void WrapEngine(cl_enginefunc_t *list);   // lets the old picture pass through here
 void *Surface();                    // what the game draws its scope with, or nothing if this engine has none
 void BeforeRedraw(void *surface);
 void AfterRedraw();
