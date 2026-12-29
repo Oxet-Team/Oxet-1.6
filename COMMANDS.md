@@ -10,6 +10,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 |---|---|---|---|
 | Viewmodel position | `viewmodel_help` | `viewmodel_reset` | always on |
 | Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
+| Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
 
@@ -58,6 +59,32 @@ crosshair_outline 1
 crosshair_color 0 255 255
 ```
 
+### Map radar
+
+| Command | What it does | Range | Normal |
+|---|---|---|---|
+| `radar_style` | 0 is the game's own green radar, 1 shows the map | 0 or 1 | 0 |
+| `radar_scale` | Size. 1 is a fifth of the screen's height | 0.5 to 3 | 1 |
+| `radar_x` | Place across the screen: 0 is left, 100 is right | 0 to 100 | 0 |
+| `radar_y` | Place down the screen: 0 is top, 100 is bottom | 0 to 100 | 0 |
+| `radar_range` | How much of the map it shows, in game units. Lower is closer | 400 to 2048 | 1400 |
+| `radar_rotate` | 1 turns the map with you, 0 keeps it still and turns your arrow | 0 or 1 | 1 |
+| `radar_round` | 1 is round, 0 is square | 0 or 1 | 1 |
+| `radar_alpha` | 0 leaves only the dots, 255 is solid | 0 to 255 | 230 |
+
+| On the radar | What it is |
+|---|---|
+| White arrow | You |
+| Blue or gold dot | A teammate, blue for CTs and gold for Ts. It blinks white when they use the radio |
+| Red dot | The teammate with the bomb, or the VIP |
+| Triangle | The same, but well above you (pointing up) or below you (pointing down) |
+| Blinking red square | The dropped bomb, only for Ts. A diamond when it is planted |
+| Light blue square | A hostage, only for CTs |
+
+It shows only what the game's own radar shows, and no further away. Enemies never appear. `hideradar` and `drawradar` still work.
+
+The map is the overview picture that comes with it. If a map has none, Oxet draws one from the map file, which can make the game pause for about a second the first time. It needs the game's OpenGL mode.
+
 ### Your own body
 
 | Command | What it does | Range | Normal |
@@ -95,7 +122,7 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | Command | What it will do |
 |---|---|
 | `viewmodel_hand` | Left or right hand |
-| `viewmodel_inspect` | Look at your weapon |
+| `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/mishamumladze/Oxet-1.6/issues/1)) |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
 
 ### Health, armour, ammo, money and timer
@@ -121,12 +148,10 @@ Each part gets the same four settings. Replace `NAME` with `health`, `armor`, `a
 | `chat_time` | How long messages stay |
 | `chat_color` | Text colour |
 
-### Radar and scoreboard
+### Scoreboard
 
 | Command | What it will do |
 |---|---|
-| `radar_style` | The original or a modern look. It shows only what the normal radar already shows |
-| `radar_x`, `radar_y`, `radar_scale`, `radar_alpha` | Move, resize and fade it |
 | `scoreboard_style` | The original or a modern look |
 | `scoreboard_scale`, `scoreboard_alpha` | Resize and fade it |
 

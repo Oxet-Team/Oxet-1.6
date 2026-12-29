@@ -42,6 +42,19 @@ EXPORT int HUD_Redraw(float, int) {
     g_engine.pfnFillRGBA(2, 40, 10, 3, 255, 160, 0, 128);
     return 1;
 }
+// The radar as the real file draws it: its picture in the corner, then small boxes for the dots.
+EXPORT int g_heard = 0;
+EXPORT void DrawRadar(int load) {
+    static HSPRITE sprite;
+    if (load) {
+        sprite = g_engine.pfnSPR_Load("sprites/radar640.spr");
+        for (const char *name : {"TeamInfo", "Damage"}) g_engine.pfnHookUserMsg(const_cast<char *>(name), [](const char *, int size, void *) { g_heard += size; return 1; });
+        return;
+    }
+    g_engine.pfnSPR_Set(sprite, 25, 75, 25); g_engine.pfnSPR_DrawAdditive(0, 0, 0, nullptr);
+    g_engine.pfnFillRGBA(50, 40, 2, 2, 250, 0, 0, 235);
+    g_engine.pfnSPR_Set(sprite + 1, 255, 160, 0); g_engine.pfnSPR_DrawAdditive(0, 9, 9, nullptr);
+}
 EXPORT int g_triangles = 0;
 EXPORT void HUD_DrawNormalTriangles() { g_triangles++; }
 EXPORT int g_third = 42;

@@ -42,6 +42,8 @@ void Fill(int x, int y, int w, int h, int r, int g, int b, int a) { g_boxes.push
 void FillBlend(int x, int y, int w, int h, int r, int g, int b, int a) { g_boxes.push_back({x, y, w, h, r, g, b, a}); }
 int Screen(SCREENINFO *s) { s->iWidth = kWide; s->iHeight = kHigh; return 1; }
 std::vector<std::string> g_typed;
+int g_sprites, g_pictures;
+std::map<std::string, pfnUserMsgHook> g_hooks;
 // '.' empty, '#' coloured, 'o' black. Leaves out the boxes that are not the crosshair.
 std::string Paint() {
     std::string s(kWide * kHigh, '.');
@@ -95,6 +97,11 @@ int main() {
     engine.pfnConsolePrint = Print; engine.GetViewModel = View;
     engine.GetLocalPlayer = [] { return &g_me; }; engine.CL_CreateVisibleEntity = [](int, cl_entity_s *) { return ++g_added; };
     engine.pfnFillRGBA = Fill; engine.pfnFillRGBABlend = FillBlend; engine.pfnGetScreenInfo = Screen;
+    engine.pfnSPR_Load = [](const char *) -> HSPRITE { return ++g_sprites; }; engine.pfnSPR_Set = [](HSPRITE, int, int, int) {};
+    engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = [](int, int, int, const rect_s *) { g_pictures++; };
+    engine.pfnHookUserMsg = [](char *name, pfnUserMsgHook hook) { g_hooks[name] = hook; return 1; };
+    engine.pfnGetLevelName = []() -> const char * { return "maps/none.bsp"; }; engine.COM_LoadFile = [](char *, int, int *) -> byte * { return nullptr; };
+    engine.GetClientTime = [] { return 1.f; }; engine.GetEntityByIndex = [](int) -> cl_entity_s * { return nullptr; }; engine.pfnGetPlayerInfo = [](int, hud_player_info_t *) {};
     engine.Cmd_Argc = [] { return static_cast<int>(g_typed.size()); };
     engine.Cmd_Argv = [](int i) { return const_cast<char *>(g_typed.at(i).c_str()); };
     Check(f.pInitFunc(&engine, CLDLL_INTERFACE_VERSION) == 1, "Initialize returns the original's answer");
@@ -227,6 +234,19 @@ int main() {
     for (auto &v : g_vars) if (v.first.starts_with("crosshair_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "crosshair_help lists every setting, and it is saved");
     g_commands.at("crosshair_reset")(); Check(hud() == game && g_vars["crosshair_style"].value == 0, "crosshair_reset gives back the game's own");
     Check(!g_clash, "no crosshair command clashes either");
+
+    // The radar. How it looks is checked by radar_view.
+    engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = 640; s->iHeight = 480; return 1; };
+    auto radar = reinterpret_cast<void (*)(int)>(GetProcAddress(orig, "DrawRadar"));
+    radar(1); g_pictures = 0; g_boxes.clear(); radar(0);
+    Check(g_pictures == 2 && g_boxes.size() == 1, "radar_style 0 leaves the game's radar alone");
+    set("radar_style", 1); g_pictures = 0; g_boxes.clear(); radar(0);
+    Check(g_pictures == 1 && g_boxes.empty(), "radar_style 1 replaces it, and the rest of the HUD stays");
+    char word[] = "\1CT"; g_hooks.at("TeamInfo")("TeamInfo", 4, word); g_hooks.at("Damage")("Damage", 4, word);
+    Check(*reinterpret_cast<int *>(GetProcAddress(orig, "g_heard")) == 8, "the game still hears its messages");
+    g_console.clear(); g_commands.at("radar_help")(); puts(g_console.c_str());
+    for (auto &v : g_vars) if (v.first.starts_with("radar_")) Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "radar_help lists every setting, and it is saved");
+    g_commands.at("radar_reset")(); Check(g_vars["radar_style"].value == 0 && !g_clash, "radar_reset gives back the game's own, and no name clashes");
 
     // Everything Oxet adds has to be written down.
     std::string manual;

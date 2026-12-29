@@ -11,9 +11,10 @@ The first plan was too much at once. We build one small group of console command
 |---|---|---|
 | 1 | Viewmodel position: offset, size, bob, sway | Built. Loads in the game. Being tried in play |
 | 2 | Crosshair: style, size, gap, thickness, dot, outline, colour | Built. Not yet tried in play |
+| 3 | Map radar: size, place, zoom, turning, shape | Built. Not yet tried in play |
 | Extra | Your own body in first person | Built. Not yet tried in play |
 | Extra | Ray tracing | Built. Not yet tried in play |
-| 3 | Chosen after step 2 | |
+| 4 | Chosen after step 3 | |
 
 All commands, built and planned, are in [COMMANDS.md](COMMANDS.md).
 

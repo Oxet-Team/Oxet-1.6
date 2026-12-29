@@ -1,4 +1,5 @@
 #include "raytracing.h"
+#include "engine_files.h"
 #include "rt_map.h"
 #include "rt_shaders.h"
 #include "setting.h"
@@ -140,15 +141,7 @@ void Start() {
 void LoadMap(const std::string &name) {
     g_mapName = name;
     std::string error;
-    const auto load = [](const std::string &path, std::vector<uint8_t> &out) {
-        int length = 0;
-        auto *data = reinterpret_cast<uint8_t *>(g_engine->COM_LoadFile(const_cast<char *>(path.c_str()), 5, &length));
-        if (!data) return false;
-        out.assign(data, data + length);
-        g_engine->COM_FreeFile(data);
-        return true;
-    };
-    g_mapReady = g_map.Load(name, load, error);
+    g_mapReady = g_map.Load(name, EngineLoader(g_engine), error);
     if (!g_mapReady) return Say("No ray tracing on this map: " + error);
 
     const auto fill = [](int i, const void *data, size_t size) { glBindBuffer(STORAGE, g_buffers[i]); glBufferData(STORAGE, static_cast<ptrdiff_t>(size), data, STATIC_DRAW); };
