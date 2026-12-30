@@ -2,6 +2,7 @@
 //   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
+#include "buymenu.h"
 #include "chat.h"
 #include "killfeed.h"
 #include "letters.h"
@@ -13,6 +14,7 @@
 #include "setting.h"
 #include "FileSystem.h"
 #include "event_args.h"
+#include "usercmd.h"
 #include "triangleapi.h"
 #include "r_efx.h"
 
@@ -26,6 +28,8 @@
 #include <sstream>
 #include <string>
 #include <utility>
+
+#undef clamp   // the SDK has a macro with this name
 
 namespace {
 std::string g_game;
@@ -257,7 +261,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -291,7 +295,7 @@ int main(int argc, char **argv) {
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
         g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); stats::AfterRedraw();
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); stats::AfterRedraw(); buymenu::AfterRedraw(0);
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -643,6 +647,109 @@ int main(int argc, char **argv) {
         for (const float w : {640.f, 1024.f, 2560.f}) for (const float s : {.5f, 1.f, 3.f}) for (const float p : {0.f, 100.f}) for (const float under : {0.f, 1.f}) { set("stats_scale", s); set("stats_x", p); set("stats_y", p); set("stats_stacked", under); const Layout l = Arrange(look(), {{999, 999, 100, 100}}, w, w * .75f); if (s < 3 || under) Check(l.x >= 0 && l.y >= 0 && l.x + l.w <= w && l.y + l.h <= w * .75f, "it always fits on the screen"); }
         g_typed = {"stats_color", "1", "2", "3"}; g_commands.at("stats_color")(); Check(Var("stats_green")->value == 2, "stats_color sets all three"); g_commands.at("stats_reset")(); Check(Var("stats_green")->value == 255 && !Var("stats_fps")->value, "stats_reset turns it off");
         set("stats_fps", 1); set("stats_ping", 1); set("stats_loss", 1); set("stats_choke", 1); settle(); QueryPerformanceCounter(&a); for (int i = 0; i < 2000; i++) stats::AfterRedraw(); glFinish(); QueryPerformanceCounter(&b); printf("FPS and ping: %.4f ms per frame\n", (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 2000); g_commands.at("stats_reset")();
+    }
+
+    // The buy menu. First the game's own, to see when it opens and what it sends. Oxet's has to do the same.
+    {
+        using namespace buymenu;
+        using State = buymenu::State; using Look = buymenu::Look; using Layout = buymenu::Layout;
+        static std::vector<std::string> sent; static std::vector<int> opened; static float view[3];
+        engine.pfnServerCmd = [](char *c) { sent.push_back(c); return 1; };
+        *reinterpret_cast<void **>(dll + 0x125D0C) = reinterpret_cast<void *>(engine.pfnServerCmd);   // the game made its own copy of the list at the start
+        quiet[13] = reinterpret_cast<void *>(static_cast<void(__fastcall *)(void *, void *, int)>([](void *, void *, int which) { opened.push_back(which); }));
+        const auto icon = [&](int on) { std::vector<int> m{on}; for (const char *c = "buyzone"; *c; c++) m.push_back(*c); for (int v : {0, 0, 160, 0}) m.push_back(v); Send("StatusIcon", m); };
+        const auto team = [&](const char *name) { std::vector<int> m{1}; for (const char *c = name; *c; c++) m.push_back(*c); m.push_back(0); Send("TeamInfo", m); };
+        const auto dead = [&](int yes) { Send("ScoreAttrib", {1, yes}); };
+        const auto buy = [&] { sent.clear(); opened.clear(); windows = &quietTable; g_commands.at("buy")(); windows = nullptr; };
+        const auto close = [&] { for (int i = 0; i < 3 && buymenu::IsOpen(); i++) { KeyEvent(1, 27); KeyEvent(0, 27); } sent.clear(); };
+        const auto press = [&](int key) { sent.clear(); const bool used = KeyEvent(1, key); KeyEvent(0, key); return used; };
+        using Words = std::vector<std::string>;
+        g_commands.at("buymenu_reset")(); team("CT"); money(16000, 0);
+        struct Moment { const char *what; int zone, dead, reset; } const moments[] = {{"in the buy zone", 1, 0, 0}, {"outside it", 0, 0, 0}, {"dead", 1, 1, 0}, {"after a new round starts", 1, 0, 1}, {"back in it", 1, 0, 0}};
+        for (const Moment &m : moments) {
+            icon(m.zone); dead(m.dead); if (m.reset) Send("ResetHUD", {});
+            set("buymenu_style", 0); buy(); const bool games = opened == std::vector<int>{28}; const Words says = sent; Check(!buymenu::IsOpen(), "style 0 leaves it to the game");
+            set("buymenu_style", 1); buy(); Check(buymenu::IsOpen() == games && opened.empty() && sent == says, std::string("Oxet's opens exactly when the game's own does: ") + m.what + (games ? ", open" : ", not open") + (sent == says ? "" : ", the game sends " + (says.empty() ? "nothing" : says[0]))); close();
+        }
+        icon(1); dead(0); set("buymenu_style", 0); buy(); Check(opened.size() == 1 && sent == Words{"client_buy_open\n"}, "and that is what the game tells the server");
+
+        // Everything on sale is what the game's own files say.
+        for (const char *side : {"CT", "TER"}) {
+            std::vector<std::pair<std::string, int>> theirs_, ours;
+            for (const char *part : {"Pistols", "Shotguns", "SubMachineguns", "Rifles", "Machineguns", "Equipment"}) {
+                std::ifstream list_(g_game + "/cstrike/resource/UI/Buy" + part + "_" + side + ".res"); std::string word, last, command; Check(static_cast<bool>(list_), std::string("reads the game's list of ") + part);
+                for (std::string line; std::getline(list_, line);) { std::vector<std::string> q; for (size_t n = 0; (n = line.find('"', n)) != std::string::npos;) { const size_t e = line.find('"', n + 1); if (e == std::string::npos) break; q.push_back(line.substr(n + 1, e - n - 1)); n = e + 1; }
+                    if (q.size() == 2 && !_stricmp(q[0].c_str(), "command")) command = q[1]; if (q.size() == 2 && !_stricmp(q[0].c_str(), "cost")) theirs_.push_back({command, atoi(q[1].c_str())}); }
+            }
+            for (int g : {0, 1, 2, 3, 4, 7}) { State s; s.group = g; s.ct = !strcmp(side, "CT"); int key = 0; for (const Spot &p : Arrange({kList, 1, 0, {}}, s, 1024, 768).spots) if (p.does == Spot::kBuy) { ours.push_back({Items()[p.which].command, Items()[p.which].price}); Check(p.key == ++key, "numbers in order"); } }
+            Check(!theirs_.empty() && ours == theirs_, std::string("the same things, order and prices as the game has for ") + side);
+            if (ours != theirs_) for (size_t i = 0; i < std::max(ours.size(), theirs_.size()); i++) printf("  %s %d | %s %d\n", i < ours.size() ? ours[i].first.c_str() : "-", i < ours.size() ? ours[i].second : 0, i < theirs_.size() ? theirs_[i].first.c_str() : "-", i < theirs_.size() ? theirs_[i].second : 0);
+        }
+        // In the wheel and the columns nothing is missing or there twice.
+        for (int which : {kWheel, kColumns}) for (bool ct : {false, true}) {
+            std::map<int, int> found; for (int g = 0; g < 6; g++) { State s; s.group = g; s.ct = ct; const Layout l = Arrange({which, 1, 1, {}}, s, 1920, 1080); if (which == kColumns && g) break; for (const Spot &p : l.spots) if (p.does == Spot::kBuy) { if (which == kWheel && !p.ring && g) continue; found[p.which]++; } }
+            int wanted = 0; bool once = true; for (size_t i = 0; i < Items().size(); i++) if (!Items()[i].team || Items()[i].team == (ct ? 2 : 1)) { wanted++; once = once && found[static_cast<int>(i)] == 1; } Check(once && static_cast<int>(found.size()) == wanted, "everything is there once, style " + std::to_string(which));
+        }
+
+        // The list, with the number keys.
+        set("buymenu_style", 1); redraw(); const Pixels shut = still(); buy(); const Pixels start = still(); save("buy_list", start); show("the list", area(shut, start)); Check(area(shut, start)[2] < W / 2, "the list stays on the left");
+        Check(press('4') && sent.empty() && buymenu::IsOpen(), "4 opens the rifles"); money(3300, 0); const Pixels rifles = still(); save("buy_list_rifles", rifles);
+        Check(!press('w') && !press(241) && !press(13), "every other key and the mouse still belong to the game"); Check(press('9') && sent.empty(), "a number without anything does nothing");
+        Check(press('6') && sent == Words{"awp"} && buymenu::IsOpen(), "without the money the server gets to say so, and the list stays"); Check(press('3') && sent == Words{"client_buy_close\n", "m4a1"} && !buymenu::IsOpen(), "3 buys the M4A1 and closes, in the order the game does it");
+        Check(!KeyEvent(1, '3') && !KeyEvent(0, '3'), "closed, the numbers choose weapons again");
+        buy(); KeyEvent(1, '6'); Check(sent.back() == "primammo" && !buymenu::IsOpen() && KeyEvent(0, '6'), "ammo is bought at once, and letting go of the key also stays here");
+        KeyEvent(1, 241); KeyEvent(0, 241); set("buymenu_style", 3); KeyEvent(1, 241); buy(); Check(!KeyEvent(0, 241), "a button that was down before the menu opened is let go in the game"); close(); set("buymenu_style", 1);
+        buy(); press('8'); Check(press('0') && buymenu::IsOpen() && press('0') && !buymenu::IsOpen() && sent == Words{"client_buy_close\n"}, "0 goes back, then closes"); buy(); buy(); Check(!buymenu::IsOpen() && sent == Words{"client_buy_close\n"}, "the buy key closes it too");
+        // What closes it by itself.
+        buy(); icon(0); still(); Check(!buymenu::IsOpen(), "leaving the buy zone"); icon(1); buy(); dead(1); still(); Check(!buymenu::IsOpen(), "dying"); dead(0); buy(); Send("BuyClose", {}); Check(!buymenu::IsOpen(), "the server");
+        buy(); std::vector<int> menu_{1, 2, 255, 0, 'h', 'i', 0}; Send("ShowMenu", menu_); Check(!buymenu::IsOpen(), "a menu of the server's own, which needs the number keys"); Send("ShowMenu", {0, 0, 0, 0, 0}); buy(); set("buymenu_style", 0); still(); Check(!buymenu::IsOpen(), "choosing the game's own");
+        // A server can open it as well.
+        set("buymenu_style", 1); sent.clear(); Send("VGUIMenu", {34, 255, 1, 255, 0, 0}); Check(buymenu::IsOpen() && sent.empty() && press('2') && sent.back() == "vesthelm", "buyequip opens the equipment"); close();
+
+        // The wheel and the columns.
+        engine.GetViewAngles = [](float *a) { memcpy(a, view, 12); }; engine.SetViewAngles = [](float *a) { memcpy(view, a, 12); };
+        Var("sensitivity")->value = 3; Var("m_yaw")->value = .022f; Var("m_pitch")->value = .022f;
+        const auto mouse = [&](float x, float y) {   // the hand moves this far, the game turns the view, and the menu gets it instead
+            usercmd_s c{}; BeforeMove(1); view[1] -= x * .066f; view[0] = std::clamp(view[0] + y * .066f, -89.f, 89.f); memcpy(c.viewangles, view, 12); AfterMove(&c); return c;
+        };
+        engine.COM_LoadFile = [](char *name, int, int *n) -> byte * {
+            std::ifstream file(g_game + "/cstrike/" + name, std::ios::binary); std::vector<char> d((std::istreambuf_iterator<char>(file)), {}); if (n) *n = static_cast<int>(d.size()); if (d.empty()) return nullptr;
+            auto *copy = static_cast<byte *>(malloc(d.size() + 1)); memcpy(copy, d.data(), d.size()); copy[d.size()] = 0; return copy; };
+        engine.COM_FreeFile = [](void *p) { free(p); };
+        const auto lookNow = [] { return buymenu::ReadLook([](const char *n) { return Setting::Find(n)->Get(); }); };
+        const float big = std::max(1.f, H / 1080.f);
+        for (int which : {kWheel, kColumns}) {
+            const std::string name = which == kWheel ? "wheel" : "columns"; set("buymenu_style", static_cast<float>(which)); money(3300, 0); close(); view[0] = 88; view[1] = -179.9f; view[2] = 0;
+            buy(); const Pixels first = still(); save(("buy_" + name).c_str(), first); show(name.c_str(), area(shut, first));
+            const usercmd_s c = mouse(40, -30); Check(view[0] == 88 && view[1] == -179.9f && c.viewangles[0] == 88 && c.viewangles[1] == -179.9f, "the mouse no longer turns your view in the " + name); mouse(-40, 30);
+            press('4'); Check(buymenu::IsOpen(), "4 opens the rifles");
+            State s; s.ct = true; s.group = 3; s.money = 3300; const Layout l = Arrange(lookNow(), s, static_cast<float>(W), static_cast<float>(H)); const Spot *m4 = nullptr, *awp = nullptr; for (const Spot &p : l.spots) if (p.does == Spot::kBuy) { if (!strcmp(Items()[p.which].command, "m4a1")) m4 = &p; if (!strcmp(Items()[p.which].command, "awp")) awp = &p; }
+            Check(m4 && awp && m4->key == 3 && awp->key == 6, "the same number keys as the game"); if (!m4 || !awp) continue;
+            const auto middle = [&](const Spot &p, float *at) { if (p.ring) { const float a_ = (p.from + p.to) / 2, r = (p.w + p.h) / 2; at[0] = p.x + sinf(a_) * r; at[1] = p.y - cosf(a_) * r; } else { at[0] = p.x + p.w / 2; at[1] = p.y + p.h / 2; } };
+            float at[2], from[2] = {W / 2.f, H / 2.f}; middle(*m4, at); mouse((at[0] - from[0]) / big, (at[1] - from[1]) / big); const Pixels over = still(); save(("buy_" + name + "_rifles").c_str(), over);
+            Check(press(241) && sent == Words{"m4a1"} && buymenu::IsOpen(), "a click buys what the pointer is over, and the " + name + " stays open"); Check(press('1') && sent == Words{"famas"}, "the number keys work too"); Check(press(240) && sent.empty(), "the mouse wheel does not change your weapon"); Check(!press('w'), "you can still walk");
+            Check(press(242) && buymenu::IsOpen() && press(242) && !buymenu::IsOpen(), "the right button goes back, then closes");
+            Check(glGetError() == 0, "no drawing errors"); glGetIntegerv(GL_MATRIX_MODE, &mode); Check(mode == GL_MODELVIEW && !glIsEnabled(GL_BLEND) && !glIsEnabled(GL_TEXTURE_2D), "the game's drawing state is put back");
+            mouse(10, 0); Check(view[1] != -179.9f, "closed, the mouse turns your view again"); view[1] = 0;
+            team("TERRORIST"); money(16000, 0); buy(); press('5'); save(("buy_" + name + "_t").c_str(), still()); close(); team("CT");
+            buy(); still(); QueryPerformanceCounter(&a); for (int i = 0; i < 1000; i++) buymenu::AfterRedraw(0); glFinish(); QueryPerformanceCounter(&b); printf("the %s: %.4f ms per frame\n", name.c_str(), (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 1000); close();
+        }
+        // The game's own function for moving, with the key for turning held down.
+        {
+            const auto at = [&](DWORD place, void *to) { *reinterpret_cast<void **>(dll + place) = to; };
+            at(0x125D48, reinterpret_cast<void *>(engine.GetViewAngles)); at(0x125D4C, reinterpret_cast<void *>(engine.SetViewAngles));
+            const auto move = [&] { usercmd_s c{}; BeforeMove(1); windows = &quietTable; reinterpret_cast<void (*)(float, usercmd_s *, int)>(get("CL_CreateMove"))(.05f, &c, 1); windows = nullptr; AfterMove(&c); return c; };
+            view[0] = 10; view[1] = 50; view[2] = 0; g_typed = {"+left", "65"}; if (g_commands.count("+left")) g_commands.at("+left")(); set("buymenu_style", 3);
+            const usercmd_s c1 = move(); const float turned = view[1]; Check(turned > 50.5f && c1.viewangles[1] == turned, "the game's own function turns the view, " + std::to_string(turned)); buy(); const usercmd_s c2 = move(); Check(view[1] == turned && c2.viewangles[1] == turned && view[0] == c1.viewangles[0], "and with the menu open it stays where it was"); close(); g_typed = {"-left", "65"}; g_commands.at("-left")();
+        }
+        // It fits on every screen, at every size, and nothing overlaps.
+        for (const auto [w, h] : {std::pair{640.f, 480.f}, {800.f, 600.f}, {1024.f, 768.f}, {1280.f, 1024.f}, {1920.f, 1080.f}, {2560.f, 1440.f}, {3440.f, 1440.f}}) for (int which = 1; which < 4; which++) for (float scale : {.6f, 1.f, 1.5f}) for (int g = -1; g < static_cast<int>(which == 1 ? 8 : which == 2 ? 6 : 5); g++) for (bool ct : {false, true}) {
+            State s; s.group = g; s.ct = ct; s.money = 800; bool fits = true, apart = true; const Layout l = Arrange({which, scale, 1, {}}, s, w, h);
+            for (const Piece &p : l.pieces) { const float x0 = p.what == Piece::kRing ? p.x - p.h : p.x, y0 = p.what == Piece::kRing ? p.y - p.h : p.y, x1 = p.what == Piece::kRing ? p.x + p.h : p.x + p.w, y1 = p.what == Piece::kRing ? p.y + p.h : p.y + p.h; fits = fits && x0 >= 0 && y0 >= 0 && x1 <= w && y1 <= h; }
+            for (size_t i = 0; i < l.pieces.size(); i++) for (size_t j = i + 1; j < l.pieces.size(); j++) { const Piece &p = l.pieces[i], &q = l.pieces[j]; if (p.what == Piece::kText && q.what == Piece::kText && p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1) { if (apart) printf("  \"%s\" over \"%s\" at %.0fx%.0f, style %d, size %.1f\n", p.text.c_str(), q.text.c_str(), w, h, which, scale); apart = false; } }
+            Check(fits, "it fits on a screen of " + std::to_string(int(w)) + "x" + std::to_string(int(h)) + ", style " + std::to_string(which)); Check(apart, "no words over each other");
+        }
+        g_typed = {"buymenu_color", "0", "255", "255"}; g_commands.at("buymenu_color")(); Check(Var("buymenu_green")->value == 255, "buymenu_color sets all three"); g_commands.at("buymenu_reset")(); Check(Var("buymenu_green")->value == 176 && !Var("buymenu_style")->value, "buymenu_reset goes back to the game's own");
     }
 
     printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, cost);

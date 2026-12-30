@@ -26,4 +26,6 @@ extern HudInitFn HudShutdown;
 extern void (*TxferLocalOverrides)(entity_state_s *, const clientdata_s *);
 extern int (*IsThirdPerson)();
 extern void (*ChatInputPosition)(int *, int *);
+extern int (*KeyEvent)(int, int, const char *);
+extern void (*CreateMove)(float, usercmd_s *, int);
 }

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#undef clamp   // the SDK has a macro with this name
 
 namespace {
 constexpr DWORD kStamp = 0x5F28CEFC, kSize = 0xE3000;   // the menu file of the game's steam_legacy version
@@ -74,6 +75,7 @@ const Section kSections[] = {
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
     {"Killfeed", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Killfeed, 326, 12, 196, 196},
     {"Chat", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Chat, 326, 12, 196, 196},
+    {"Buy", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::BuyMenu, 194, 10, 328, 0},
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
     {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
 };
@@ -212,26 +214,33 @@ const Control kControls[] = {
     {6, 1, Kind::Slider, "chat_t_green", "Green", 0, {}, 0, 3},
     {6, 1, Kind::Slider, "chat_t_blue", "Blue", 0, {}, 0, 3},
 
-    {7, 0, Kind::Slider, "smoke_red", "Smoke red"},
-    {7, 0, Kind::Slider, "smoke_green", "Smoke green"},
-    {7, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
-    {7, 1, Kind::Slider, "flash_red", "Flash red"},
-    {7, 1, Kind::Slider, "flash_green", "Flash green"},
-    {7, 1, Kind::Slider, "flash_blue", "Flash blue"},
+    {7, 0, Kind::List, "buymenu_style", "Buy menu", 0, {"CS 1.6 window", "List, number keys only", "CS:GO wheel", "CS2 columns"}},
+    {7, 0, Kind::Slider, "buymenu_scale", "Size", 1},
+    {7, 0, Kind::Slider, "buymenu_background", "Background"},
+    {7, 0, Kind::Slider, "buymenu_red", "Red"},
+    {7, 0, Kind::Slider, "buymenu_green", "Green"},
+    {7, 0, Kind::Slider, "buymenu_blue", "Blue"},
 
-    {8, 0, Kind::Check, "stats_fps", "Show FPS"},
-    {8, 0, Kind::Check, "stats_ping", "Show ping"},
-    {8, 0, Kind::Check, "stats_loss", "Show packet loss"},
-    {8, 0, Kind::Check, "stats_choke", "Show choke"},
-    {8, 0, Kind::List, "stats_stacked", "Shown", 0, {"In one row", "Below each other"}},
-    {8, 0, Kind::Slider, "stats_x", "Place, left to right"},
-    {8, 0, Kind::Slider, "stats_y", "Place, top to bottom"},
-    {8, 1, Kind::Slider, "stats_scale", "Size", 1},
-    {8, 1, Kind::Slider, "stats_background", "Background"},
-    {8, 1, Kind::Slider, "stats_red", "Red"},
-    {8, 1, Kind::Slider, "stats_green", "Green"},
-    {8, 1, Kind::Slider, "stats_blue", "Blue"},
-    {8, 1, Kind::Check, "stats_warn", "Warn with color"},
+    {8, 0, Kind::Slider, "smoke_red", "Smoke red"},
+    {8, 0, Kind::Slider, "smoke_green", "Smoke green"},
+    {8, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
+    {8, 1, Kind::Slider, "flash_red", "Flash red"},
+    {8, 1, Kind::Slider, "flash_green", "Flash green"},
+    {8, 1, Kind::Slider, "flash_blue", "Flash blue"},
+
+    {9, 0, Kind::Check, "stats_fps", "Show FPS"},
+    {9, 0, Kind::Check, "stats_ping", "Show ping"},
+    {9, 0, Kind::Check, "stats_loss", "Show packet loss"},
+    {9, 0, Kind::Check, "stats_choke", "Show choke"},
+    {9, 0, Kind::List, "stats_stacked", "Shown", 0, {"In one row", "Below each other"}},
+    {9, 0, Kind::Slider, "stats_x", "Place, left to right"},
+    {9, 0, Kind::Slider, "stats_y", "Place, top to bottom"},
+    {9, 1, Kind::Slider, "stats_scale", "Size", 1},
+    {9, 1, Kind::Slider, "stats_background", "Background"},
+    {9, 1, Kind::Slider, "stats_red", "Red"},
+    {9, 1, Kind::Slider, "stats_green", "Green"},
+    {9, 1, Kind::Slider, "stats_blue", "Blue"},
+    {9, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -290,8 +299,12 @@ void WriteCaptions() {
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
-        if (s == 7) text = "Only the color changes, not how\nthick or how long.";
-        if (s == 8) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
+        if (s == 7) {
+            constexpr const char *kAbout[] = {"The game's own. Size and color are for the other three.", "Only the number keys. The mouse keeps aiming.", "Number keys or the mouse. It stays open after you buy.", "Number keys or the mouse. It stays open after you buy."};
+            text = kAbout[std::clamp(static_cast<int>(Chosen("buymenu_style")), 0, 3)];
+        }
+        if (s == 8) text = "Only the color changes, not how\nthick or how long.";
+        if (s == 9) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
         Virtual(kSetText, g_captions[s], text);
     }
 }

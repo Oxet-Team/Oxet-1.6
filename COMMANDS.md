@@ -15,6 +15,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1` |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
 | Chat | `chat_help` | `chat_reset` | you change something |
+| Buy menu | `buymenu_help` | `buymenu_reset` | `buymenu_style 1`, `2` or `3` |
 | Smoke and flash colours | `effects_help` | `effects_reset` | you choose a colour |
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
@@ -188,6 +189,22 @@ It shows the same deaths as the game's own, at most four at a time. With everyth
 
 With everything at its normal value the game draws its chat itself. It never shows a message the game would hide, such as those of dead players while you are alive, and at most five lines like the game. Other colors a server uses stay as they are; only text in a team's color takes the one you chose for that team. When it is bigger, long messages continue on the next line. `chat_time` takes the place of the game's `hud_saytext_time`; at 5 the game's own setting counts. `hud_saytext 0` still hides the chat. A different size needs the game's OpenGL mode.
 
+### Buy menu
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `buymenu_style` | 0 is the game's own window. 1 is the CS 1.6 list on the left, with number keys only, so the mouse keeps aiming. 2 is a wheel like CS:GO. 3 is columns like CS2, with everything at once | 0 to 3 | 0 |
+| `buymenu_scale` | Size. It never gets bigger than your screen has room for | 0.6 to 1.5 | 1 |
+| `buymenu_background` | How dark the wheel and the columns are. 0 is clear, 255 is solid | 0 to 255 | 200 |
+| `buymenu_color` | Color: red, green, blue. For example `buymenu_color 0 200 255` | 0 to 255 each | 255 176 0 |
+| `buymenu_red`, `buymenu_green`, `buymenu_blue` | Only one part of the color | 0 to 255 | 255, 176, 0 |
+| `buymenu_help` | Lists these with their current values | | |
+| `buymenu_reset` | Puts everything back to normal | | |
+
+Open it with your normal buy key. Number keys work in every style, and 0 or Escape goes back or closes. In the wheel and the columns you can also use the mouse: your view stays still while the menu is open, the left button buys and the right button goes back. The list closes after you buy something. The wheel and the columns stay open so you can buy more. What you cannot afford is gray with a red price.
+
+The menu opens only when the game's own would: in the buy zone and alive. It closes when you leave the zone, die, or the server closes it. Weapons, prices and teams are the game's, and it sends the server the same commands. It never buys anything by itself. Buy binds, `autobuy` and `rebuy` work as before. Prices are the normal ones, also on a server that changed them. Size, background and color do nothing to the game's own window.
+
 ### FPS and ping
 
 A small display to use instead of `net_graph`. It is off until you turn something on.
@@ -269,12 +286,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 |---|---|
 | `scoreboard_style` | The original or a modern look |
 | `scoreboard_scale`, `scoreboard_alpha` | Resize and fade it |
-
-### Buy menu
-
-| Command | What it will do |
-|---|---|
-| `buymenu_style` | 0 is CS 1.6, 1 is CS 1.6 on the left with keyboard only, 2 is CS:GO, 3 is CS2 |
 
 ### Sounds and round summary
 

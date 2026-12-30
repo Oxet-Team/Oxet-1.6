@@ -2,7 +2,7 @@ LIBRARY client
 EXPORTS
   CAM_Think = Forward_CAM_Think
   CL_CameraOffset = Forward_CL_CameraOffset
-  CL_CreateMove = Forward_CL_CreateMove
+  CL_CreateMove = Oxet_CL_CreateMove
   CL_IsThirdPerson = Forward_CL_IsThirdPerson
   ClientFactory = Forward_ClientFactory
   CreateInterface = Forward_CreateInterface
@@ -18,7 +18,7 @@ EXPORTS
   HUD_GetHullBounds = Forward_HUD_GetHullBounds
   HUD_GetPlayerTeam = Forward_HUD_GetPlayerTeam
   HUD_GetUserEntity = Forward_HUD_GetUserEntity
-  HUD_Key_Event = Forward_HUD_Key_Event
+  HUD_Key_Event = Oxet_HUD_Key_Event
   HUD_PlayerMove = Forward_HUD_PlayerMove
   HUD_PlayerMoveInit = Forward_HUD_PlayerMoveInit
   HUD_PlayerMoveTexture = Forward_HUD_PlayerMoveTexture

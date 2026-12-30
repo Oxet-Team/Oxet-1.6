@@ -43,7 +43,7 @@ letters::Words letters::Write(const std::string &text, int tall) {
 
 int letters::Width(const std::string &text, int tall) {
     static std::map<std::pair<std::string, int>, int> known;
-    if (known.size() > 256) known.clear();
+    if (known.size() > 1024) known.clear();
     const auto [at, made] = known.try_emplace({text, tall});
     if (made) at->second = Write(text, tall).width - 2;   // without the room for its shadow
     return at->second;
@@ -51,7 +51,7 @@ int letters::Width(const std::string &text, int tall) {
 
 void letters::Prepare(HGLRC context) {
     if (context != g_context) { g_context = context; g_written.clear(); }   // a new one has none of our text in it
-    if (g_written.size() > 64) { for (const auto &w : g_written) gl.glDeleteTextures(1, &w.second.texture); g_written.clear(); }
+    if (g_written.size() > 256) { for (const auto &w : g_written) gl.glDeleteTextures(1, &w.second.texture); g_written.clear(); }
 }
 
 const letters::Written &letters::Ready(const std::string &text, int tall) {

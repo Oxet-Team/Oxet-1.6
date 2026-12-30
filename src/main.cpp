@@ -1,6 +1,7 @@
 // The functions Oxet steps into. Everything else goes straight to the original, see original.cpp.
 #include "original.h"
 #include "body.h"
+#include "buymenu.h"
 #include "chat.h"
 #include "crosshair.h"
 #include "effects.h"
@@ -13,7 +14,7 @@
 #include "stats.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.14.0"
+#define OXET_VERSION "0.15.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -33,6 +34,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     hud::SetEngine(engine);
     killfeed::SetEngine(engine);
     chat::SetEngine(engine);
+    buymenu::SetEngine(engine);
     stats::SetEngine(engine);
     effects::SetEngine(engine);
     options_tab::SetEngine(engine);
@@ -43,6 +45,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     chat::WrapEngine(list);
     effects::WrapEngine(list);
     scope::WrapEngine(list);
+    buymenu::WrapEngine(list);
     const int ok = original::Initialize(list, version);
     effects::HookSmoke();
     return ok;
@@ -60,10 +63,11 @@ extern "C" void Oxet_HUD_Init() {
     hud::Register();
     killfeed::Register();
     chat::Register();
+    buymenu::Register();
     stats::Register();
     effects::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, chat_help, stats_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, chat_help, buymenu_help, stats_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
@@ -85,6 +89,7 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     killfeed::AfterRedraw();
     chat::AfterRedraw();
     stats::AfterRedraw();
+    buymenu::AfterRedraw(intermission);
     return answer;
 }
 
@@ -100,6 +105,20 @@ extern "C" void Oxet_HUD_ChatInputPosition(int *x, int *y) {
     original::LoadOriginal();
     if (original::ChatInputPosition) original::ChatInputPosition(x, y);
     chat::PlaceTyping(x, y);
+}
+
+// Every key and mouse button comes by here before the game acts on it.
+extern "C" int Oxet_HUD_Key_Event(int down, int key, const char *binding) {
+    original::LoadOriginal();
+    if (buymenu::KeyEvent(down, key)) return 0;
+    return original::KeyEvent ? original::KeyEvent(down, key, binding) : 1;
+}
+
+extern "C" void Oxet_CL_CreateMove(float frametime, usercmd_s *command, int active) {
+    original::LoadOriginal();
+    buymenu::BeforeMove(active);
+    if (original::CreateMove) original::CreateMove(frametime, command, active);
+    buymenu::AfterMove(command);
 }
 
 extern "C" void Oxet_HUD_Shutdown() {
@@ -147,6 +166,8 @@ extern "C" void Oxet_F(void *list) {
     f->pDrawNormalTriangles = Oxet_HUD_DrawNormalTriangles;
     f->pCreateEntities = Oxet_HUD_CreateEntities;
     f->pShutdown = Oxet_HUD_Shutdown;
+    f->pKeyEvent = Oxet_HUD_Key_Event;
+    f->pCL_CreateMove = Oxet_CL_CreateMove;
     f->pChatInputPosition = Oxet_HUD_ChatInputPosition;
     f->pTxferLocalOverrides = Oxet_HUD_TxferLocalOverrides;
     f->pStudioEvent = Oxet_HUD_StudioEvent;

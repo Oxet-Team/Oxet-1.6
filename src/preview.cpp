@@ -1,4 +1,5 @@
 #include "preview.h"
+#include "buymenu.h"
 #include "crosshair.h"
 #include "engine_files.h"
 #include "hud.h"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
 #undef clamp   // the SDK has a macro with this name
 
 namespace {
@@ -745,6 +747,73 @@ void DrawChat(Canvas &to, int screenWidth, int screenHeight, const preview::Valu
     put(last, {to, roundf((to.width - widest * fit) / 2), roundf(views.below + (kClose - step * 2 * fit) / 2), fit});
 }
 
+// ---------- buy menu ----------
+std::map<const buymenu::Item *, buymenu::Picture> g_shop;
+
+// Your whole screen with the menu open, a few thousand dollars, and the pointer over the M4A1.
+void DrawBuyMenu(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1)), fit = std::min(to.width / W, to.height / H);
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (y * 2.f - to.height) / to.width, 0));
+    const buymenu::Look look = buymenu::ReadLook(value);
+    buymenu::State state;
+    state.ct = true; state.money = 3300; state.group = 3;
+    for (const buymenu::Spot &s : buymenu::Arrange(look, state, W, H).spots) {
+        if (look.style < buymenu::kWheel || s.does != buymenu::Spot::kBuy || strcmp(buymenu::Items()[s.which].command, "m4a1")) continue;
+        const float middle = (s.from + s.to) / 2, away = (s.w + s.h) / 2;
+        state.x = s.ring ? s.x + sinf(middle) * away : s.x + s.w / 2; state.y = s.ring ? s.y - cosf(middle) * away : s.y + s.h / 2;
+        break;
+    }
+    const Shrunk on{to, roundf((to.width - W * fit) / 2), roundf((to.height - H * fit) / 2), fit};
+    using Piece = buymenu::Piece;
+    for (const Piece &p : buymenu::Arrange(look, state, W, H).pieces) {
+        const float x0 = on.x0 + p.x * fit, y0 = on.y0 + p.y * fit;
+        const auto each = [&](float left, float top, float right, float bottom, const auto &draw) {
+            for (int j = std::max(0, static_cast<int>(floorf(top))); j < std::min(to.height, static_cast<int>(ceilf(bottom))); j++) for (int i = std::max(0, static_cast<int>(floorf(left))); i < std::min(to.width, static_cast<int>(ceilf(right))); i++) draw(i, j);
+        };
+        switch (p.what) {
+        case Piece::kBox: on.Box(p.x, p.y, p.w, p.h, p.colour); break;
+        case Piece::kText: on.Text(letters::Write(p.text, p.tall), p.x, p.y, p.shadow, p.colour); break;
+        case Piece::kRing: {
+            const float inner = p.w * fit, outer = p.h * fit;
+            each(x0 - outer - 1, y0 - outer - 1, x0 + outer + 1, y0 + outer + 1, [&](int i, int j) {
+                const float dx = i + .5f - x0, dy = j + .5f - y0, away = sqrtf(dx * dx + dy * dy);
+                float solid = std::clamp(outer - away + .5f, 0.f, 1.f) * (inner > 0 ? std::clamp(away - inner + .5f, 0.f, 1.f) : 1.f);
+                if (solid <= 0) return;
+                if (p.to - p.from < 2 * kPi - .001f) {
+                    float off = atan2f(dx, -dy) - (p.from + p.to) / 2;   // how far from the middle of its part
+                    off -= 2 * kPi * roundf(off / (2 * kPi));
+                    solid *= std::clamp(((p.to - p.from) / 2 - fabsf(off)) * away + .5f, 0.f, 1.f);
+                }
+                to.Put(i, j, Mix(to.Get(i, j), {p.colour.r, p.colour.g, p.colour.b}, solid * p.colour.a));
+            });
+            break;
+        }
+        case Piece::kPicture: {
+            const auto [at, made] = g_shop.try_emplace(p.item);
+            if (made && g_engine) buymenu::ReadPicture(EngineLoader(g_engine), *p.item, at->second);
+            const buymenu::Picture &picture = at->second;
+            if (picture.pixels.empty()) break;
+            const hud::Area place = buymenu::Fit(picture, p);
+            const float left = on.x0 + place.x * fit, top = on.y0 + place.y * fit, w = place.w * fit, h = place.h * fit;
+            each(left, top, left + w, top + h, [&](int i, int j) {
+                constexpr int kFine = 5;
+                float sum[4]{};
+                for (int n = 0; n < kFine * kFine; n++) {
+                    const float u = (i + (n % kFine + .5f) / kFine - left) / w, v = (j + (n / kFine + .5f) / kFine - top) / h;
+                    if (u < 0 || v < 0 || u >= 1 || v >= 1) continue;
+                    const int s = std::min(picture.width - 1, static_cast<int>((picture.left + (picture.right - picture.left) * u) * picture.width)), t = std::min(picture.height - 1, static_cast<int>((picture.top + (picture.bottom - picture.top) * v) * picture.height));
+                    for (int c = 0; c < 4; c++) sum[c] += picture.pixels[(static_cast<size_t>(t) * picture.width + s) * 4 + c];
+                }
+                const float k = p.colour.a / (kFine * kFine), rest = 1 - sum[3] * k / 255;
+                const Colour under = to.Get(i, j);
+                to.Put(i, j, {under.r * rest + sum[0] * k, under.g * rest + sum[1] * k, under.b * rest + sum[2] * k});
+            });
+            break;
+        }
+        }
+    }
+}
+
 // ---------- smoke and flash ----------
 struct Puff { bool tried = false; int width = 0, height = 0; std::vector<uint8_t> rgb; } g_puff;
 
@@ -786,6 +855,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         killfeed::SettingNames(),
         stats::SettingNames(),
         chat::SettingNames(),
+        buymenu::SettingNames(),
     };
     return all[static_cast<int>(kind)];
 }
@@ -818,11 +888,13 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     case Kind::Killfeed: DrawKillfeed(to, screenWidth, screenHeight, value); break;
     case Kind::Stats: DrawStats(to, screenWidth, screenHeight, value); break;
     case Kind::Chat: DrawChat(to, screenWidth, screenHeight, value); break;
+    case Kind::BuyMenu: DrawBuyMenu(to, screenWidth, screenHeight, value); break;
     }
     g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }
 
 void preview::Forget() {
     g_weapon = {}; g_radar = {}; g_numbers = {}; g_weapons = {}; g_puff = {};
+    g_shop.clear();
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }
