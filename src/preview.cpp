@@ -2,6 +2,7 @@
 #include "crosshair.h"
 #include "engine_files.h"
 #include "hud.h"
+#include "chat.h"
 #include "killfeed.h"
 #include "letters.h"
 #include "radar_map.h"
@@ -649,14 +650,11 @@ void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::
     put(lines, bits, (to.width - widest * fit) / 2, below + (kClose - high * fit) / 2, fit);
 }
 
-// ---------- FPS and ping ----------
-// Top: your whole screen with the numbers in their place. Below: the same at its real size, if it fits.
-void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+// ---------- your whole screen, and something up close below it ----------
+struct TwoViews { float small; int left, below; };   // small: how much smaller the screen is than the real one
+TwoViews DrawTwoViews(Canvas &to, float W, float H, int close) {
     constexpr int space = 6;
-    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
-    const stats::Look look = stats::ReadLook(value);
-    const int kClose = look.stacked ? 88 : 64;
-    const float small = std::min(to.width / W, (to.height - kClose - space) / H);
+    const float small = std::min(to.width / W, (to.height - close - space) / H);
     const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
     for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         const int sx = x - left;
@@ -664,41 +662,87 @@ void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Val
             const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
             to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
         }
-        else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
+        else if (y >= below && y < below + close) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / close, 0));
         else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
     }
+    return {small, left, below};
+}
+// Draws with places in the screen's pixels. x0 and y0 are where the left top of the screen would be.
+struct Shrunk {
+    Canvas &to;
+    float x0, y0, fit;
+    template <class F> void Blend(float x, float y, float w, float h, hud::Colour c, const F &solid) const {   // solid: how much of each pixel, from its place in the box
+        const float l = x0 + x * fit, t = y0 + y * fit;
+        for (int j = std::max(0, static_cast<int>(floorf(t))); j < std::min(to.height, static_cast<int>(ceilf(t + h * fit))); j++) for (int i = std::max(0, static_cast<int>(floorf(l))); i < std::min(to.width, static_cast<int>(ceilf(l + w * fit))); i++) {
+            constexpr int kFine = 4;
+            float sum = 0;
+            for (int n = 0; n < kFine * kFine; n++) {
+                const float u = (i + (n % kFine + .5f) / kFine - l) / fit, v = (j + (n / kFine + .5f) / kFine - t) / fit;
+                if (u >= 0 && v >= 0 && u < w && v < h) sum += solid(u, v);
+            }
+            if (to.Shows(i, j)) to.Put(i, j, Mix(to.Get(i, j), {c.r, c.g, c.b}, sum / (kFine * kFine) * c.a));
+        }
+    }
+    void Box(float x, float y, float w, float h, hud::Colour c) const { Blend(x, y, w, h, c, [](float, float) { return 1.f; }); }
+    void Text(const letters::Words &word, float x, float y, float shadow, hud::Colour colour) const {
+        const auto ink = [&](float u, float v) { return word.ink[static_cast<size_t>(v) * word.width + static_cast<size_t>(u)] / 255.f; };
+        const float w = static_cast<float>(word.width), h = static_cast<float>(word.height);
+        Blend(x + shadow, y + shadow, w, h, {0, 0, 0, 1}, ink);
+        Blend(x, y, w, h, colour, ink);
+    }
+};
+
+// ---------- FPS and ping ----------
+// Top: your whole screen with the numbers in their place. Below: the same at its real size, if it fits.
+void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
+    const stats::Look look = stats::ReadLook(value);
+    const int close = look.stacked ? 88 : 64;
+    const TwoViews views = DrawTwoViews(to, W, H, close);
     const stats::Layout all = stats::Arrange(look, {{144, 35, 0, 8}}, W, H);   // numbers as they could be
     if (all.bits.empty()) return;
     std::vector<letters::Words> words;
     for (const stats::Bit &b : all.bits) words.push_back(letters::Write(b.text, all.tall));
-
-    // x0 and y0 are where the left top of the screen would be.
-    const auto put = [&](float x0, float y0, float fit) {
-        const auto blend = [&](float x, float y, float w, float h, hud::Colour c, const auto &solid) {
-            const float l = x0 + x * fit, t = y0 + y * fit;
-            for (int j = std::max(0, static_cast<int>(floorf(t))); j < std::min(to.height, static_cast<int>(ceilf(t + h * fit))); j++) for (int i = std::max(0, static_cast<int>(floorf(l))); i < std::min(to.width, static_cast<int>(ceilf(l + w * fit))); i++) {
-                constexpr int kFine = 4;
-                float sum = 0;
-                for (int n = 0; n < kFine * kFine; n++) {
-                    const float u = (i + (n % kFine + .5f) / kFine - l) / fit, v = (j + (n / kFine + .5f) / kFine - t) / fit;
-                    if (u >= 0 && v >= 0 && u < w && v < h) sum += solid(u, v);
-                }
-                if (to.Shows(i, j)) to.Put(i, j, Mix(to.Get(i, j), {c.r, c.g, c.b}, sum / (kFine * kFine) * c.a));
-            }
-        };
-        if (look.background > 0) blend(all.x, all.y, all.w, all.h, {12, 14, 18, look.background}, [](float, float) { return 1.f; });
-        for (size_t n = 0; n < words.size(); n++) {
-            const letters::Words &word = words[n];
-            const stats::Bit &b = all.bits[n];
-            const auto ink = [&](float u, float v) { return word.ink[static_cast<size_t>(v) * word.width + static_cast<size_t>(u)] / 255.f; };
-            const float w = static_cast<float>(word.width), h = static_cast<float>(word.height);
-            blend(b.x + all.shadow, b.y + all.shadow, w, h, {0, 0, 0, 1}, ink);
-            blend(b.x, b.y, w, h, b.colour, ink);
-        }
+    const auto put = [&](const Shrunk &on) {
+        if (look.background > 0) on.Box(all.x, all.y, all.w, all.h, {12, 14, 18, look.background});
+        for (size_t n = 0; n < words.size(); n++) on.Text(words[n], all.bits[n].x, all.bits[n].y, all.shadow, all.bits[n].colour);
     };
-    put(static_cast<float>(left), 0, small);
-    const float fit = std::min({1.f, (to.width - 12) / all.w, (kClose - 8) / all.h});
-    put(roundf((to.width - all.w * fit) / 2) - all.x * fit, roundf(below + (kClose - all.h * fit) / 2) - all.y * fit, fit);
+    put({to, static_cast<float>(views.left), 0, views.small});
+    const float fit = std::min({1.f, (to.width - 12) / all.w, (close - 8) / all.h});
+    put({to, roundf((to.width - all.w * fit) / 2) - all.x * fit, roundf(views.below + (close - all.h * fit) / 2) - all.y * fit, fit});
+}
+
+// ---------- chat ----------
+// Top: your whole screen with the chat in its place. Below: two of its messages up close.
+void DrawChat(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+    constexpr int kClose = 64;
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
+    const chat::Look look = chat::ReadLook(value);
+    const TwoViews views = DrawTwoViews(to, W, H, kClose);
+    const chat::Home home = chat::UsualHome(H);
+    const int tall = std::max(6, static_cast<int>(lroundf(home.step * look.scale)));
+    const float shadow = std::max(1.f, roundf(look.scale));
+    std::vector<chat::Row> rows = {
+        {{{L"Ivan", look.t}, {L" :  they are at A", look.text}}}, {{{L"Leon", look.ct}, {L" :  need backup", look.text}}}, {{{L"Marek", look.ct}, {L" :  one mid, low", look.text}}},
+        {{{L"You", look.ct}, {L" :  nice shot", look.text}}}, {{{L"Viktor", look.t}, {L" :  rush B", look.text}}},
+    };
+    const auto put = [&](const std::vector<chat::Row> &all, const Shrunk &on) {
+        chat::Plates(look, home, all, look.scale, [&](int x, int y, int w, int h, int r, int g, int b, int a) { on.Box(static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), {static_cast<float>(r), static_cast<float>(g), static_cast<float>(b), a / 255.f}); });
+        for (const chat::Row &row : all) for (const chat::Bit &b : row.bits) on.Text(letters::Write(chat::Utf8(b.text), tall), row.x + b.x, row.y, shadow, b.colour);
+    };
+    rows = chat::Wrap(rows, chat::Room(home, W), [&](const std::wstring &t) { return static_cast<float>(letters::Width(chat::Utf8(t), tall)); });
+    const float top = chat::Place(look, home, W, look.scale, rows);
+    const Shrunk screen{to, static_cast<float>(views.left), 0, views.small};
+    put(rows, screen);
+    if (look.typing) {
+        const chat::Spot spot = chat::Typing(look, home, W, top);
+        screen.Text(letters::Write("say :  hello_", static_cast<int>(home.step)), spot.x, spot.y, 1, look.text.r == 255 && look.text.g == 180 ? look.text : hud::Colour{255, 180, 30, 1});   // the engine draws it, so it keeps the console's colour
+    }
+    std::vector<chat::Row> last(rows.end() - 2, rows.end());
+    const float widest = std::max(last[0].wide, last[1].wide), step = home.step * look.scale;
+    for (size_t i = 0; i < 2; i++) { last[i].x = roundf((widest - last[i].wide) * (look.x > .5f ? look.x * 2 - 1 : 0)); last[i].y = roundf(step * i); }
+    const float fit = std::min({1.f, (to.width - 8) / (widest + 10 * look.scale), (kClose - 8) / (step * 2)});
+    put(last, {to, roundf((to.width - widest * fit) / 2), roundf(views.below + (kClose - step * 2 * fit) / 2), fit});
 }
 
 // ---------- smoke and flash ----------
@@ -741,6 +785,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
         killfeed::SettingNames(),
         stats::SettingNames(),
+        chat::SettingNames(),
     };
     return all[static_cast<int>(kind)];
 }
@@ -772,6 +817,7 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     case Kind::Effects: DrawEffects(to, value); break;
     case Kind::Killfeed: DrawKillfeed(to, screenWidth, screenHeight, value); break;
     case Kind::Stats: DrawStats(to, screenWidth, screenHeight, value); break;
+    case Kind::Chat: DrawChat(to, screenWidth, screenHeight, value); break;
     }
     g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }

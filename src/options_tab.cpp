@@ -26,7 +26,7 @@ enum : DWORD {
     kListStart = 0x31350, kListChanged = 0x314B0,
 };
 constexpr DWORD kMainPanel = 0xC3CA4, kSurface = 0xCA2EC, kDialogTable = 0x9B314;
-constexpr int kDialogHandle = 0xCC, kSliderTouched = 0xB7, kListChosen = 0x168;
+constexpr int kDialogHandle = 0xCC, kSliderTouched = 0xB7, kListChosen = 0x168, kTabWidth = 0x98;
 // The same for functions every control has, by their place in its table.
 enum : int {
     kMessageName = 0, kOnMessage = 15, kDelete = 28, kSetVisible = 29, kPostSignal = 43, kPaint = 107, kPageReset = 158, kPageApply = 159, kPageSlots = 164,
@@ -56,8 +56,8 @@ struct Control {
     int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the list above it
 };
 // Lists that only change what the tab shows. They are not settings.
-constexpr const char *kWhichPart = "OxetHudPart", *kWhichColour = "OxetKillfeedColor", *kWhichCrosshair = "OxetCrosshairPart";
-bool OnlyShows(const char *name) { return name == kWhichPart || name == kWhichColour || name == kWhichCrosshair; }
+constexpr const char *kWhichPart = "OxetHudPart", *kWhichColour = "OxetKillfeedColor", *kWhichCrosshair = "OxetCrosshairPart", *kWhichChat = "OxetChatColor";
+bool OnlyShows(const char *name) { return name == kWhichPart || name == kWhichColour || name == kWhichCrosshair || name == kWhichChat; }
 // Where things go in each part, in the menu's pixels. An example is a picture of what your choices look like.
 struct Section {
     const char *name;
@@ -73,6 +73,7 @@ const Section kSections[] = {
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
     {"Killfeed", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Killfeed, 326, 12, 196, 196},
+    {"Chat", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Chat, 326, 12, 196, 196},
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
     {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
 };
@@ -194,26 +195,43 @@ const Control kControls[] = {
     {5, 1, Kind::Slider, "killfeed_me_green", "Green", 0, {}, 0, 4},
     {5, 1, Kind::Slider, "killfeed_me_blue", "Blue", 0, {}, 0, 4},
 
-    {6, 0, Kind::Slider, "smoke_red", "Smoke red"},
-    {6, 0, Kind::Slider, "smoke_green", "Smoke green"},
-    {6, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
-    {6, 1, Kind::Slider, "flash_red", "Flash red"},
-    {6, 1, Kind::Slider, "flash_green", "Flash green"},
-    {6, 1, Kind::Slider, "flash_blue", "Flash blue"},
+    {6, 0, Kind::Slider, "chat_x", "Place, left to right"},
+    {6, 0, Kind::Slider, "chat_y", "Place, top to bottom"},
+    {6, 0, Kind::Slider, "chat_scale", "Size", 1},
+    {6, 0, Kind::Slider, "chat_background", "Background"},
+    {6, 0, Kind::Slider, "chat_time", "Seconds on screen"},
+    {6, 1, Kind::Check, "chat_typing", "Type above it"},
+    {6, 1, Kind::List, kWhichChat, "Color of", 0, {"Messages", "CT names", "T names"}},
+    {6, 1, Kind::Slider, "chat_red", "Red", 0, {}, 0, 1},
+    {6, 1, Kind::Slider, "chat_green", "Green", 0, {}, 0, 1},
+    {6, 1, Kind::Slider, "chat_blue", "Blue", 0, {}, 0, 1},
+    {6, 1, Kind::Slider, "chat_ct_red", "Red", 0, {}, 0, 2},
+    {6, 1, Kind::Slider, "chat_ct_green", "Green", 0, {}, 0, 2},
+    {6, 1, Kind::Slider, "chat_ct_blue", "Blue", 0, {}, 0, 2},
+    {6, 1, Kind::Slider, "chat_t_red", "Red", 0, {}, 0, 3},
+    {6, 1, Kind::Slider, "chat_t_green", "Green", 0, {}, 0, 3},
+    {6, 1, Kind::Slider, "chat_t_blue", "Blue", 0, {}, 0, 3},
 
-    {7, 0, Kind::Check, "stats_fps", "Show FPS"},
-    {7, 0, Kind::Check, "stats_ping", "Show ping"},
-    {7, 0, Kind::Check, "stats_loss", "Show packet loss"},
-    {7, 0, Kind::Check, "stats_choke", "Show choke"},
-    {7, 0, Kind::List, "stats_stacked", "Shown", 0, {"In one row", "Below each other"}},
-    {7, 0, Kind::Slider, "stats_x", "Place, left to right"},
-    {7, 0, Kind::Slider, "stats_y", "Place, top to bottom"},
-    {7, 1, Kind::Slider, "stats_scale", "Size", 1},
-    {7, 1, Kind::Slider, "stats_background", "Background"},
-    {7, 1, Kind::Slider, "stats_red", "Red"},
-    {7, 1, Kind::Slider, "stats_green", "Green"},
-    {7, 1, Kind::Slider, "stats_blue", "Blue"},
-    {7, 1, Kind::Check, "stats_warn", "Warn with color"},
+    {7, 0, Kind::Slider, "smoke_red", "Smoke red"},
+    {7, 0, Kind::Slider, "smoke_green", "Smoke green"},
+    {7, 0, Kind::Slider, "smoke_blue", "Smoke blue"},
+    {7, 1, Kind::Slider, "flash_red", "Flash red"},
+    {7, 1, Kind::Slider, "flash_green", "Flash green"},
+    {7, 1, Kind::Slider, "flash_blue", "Flash blue"},
+
+    {8, 0, Kind::Check, "stats_fps", "Show FPS"},
+    {8, 0, Kind::Check, "stats_ping", "Show ping"},
+    {8, 0, Kind::Check, "stats_loss", "Show packet loss"},
+    {8, 0, Kind::Check, "stats_choke", "Show choke"},
+    {8, 0, Kind::List, "stats_stacked", "Shown", 0, {"In one row", "Below each other"}},
+    {8, 0, Kind::Slider, "stats_x", "Place, left to right"},
+    {8, 0, Kind::Slider, "stats_y", "Place, top to bottom"},
+    {8, 1, Kind::Slider, "stats_scale", "Size", 1},
+    {8, 1, Kind::Slider, "stats_background", "Background"},
+    {8, 1, Kind::Slider, "stats_red", "Red"},
+    {8, 1, Kind::Slider, "stats_green", "Green"},
+    {8, 1, Kind::Slider, "stats_blue", "Blue"},
+    {8, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -252,12 +270,12 @@ float Chosen(const char *name) {
 
 // Only the HUD part being changed shows its sliders, and its colours only when it has its own.
 void ShowGroups() {
-    const int part = static_cast<int>(Chosen(kWhichPart)) + 1, colour = static_cast<int>(Chosen(kWhichColour)) + 1, crosshair = static_cast<int>(Chosen(kWhichCrosshair)) + 1;
+    const int part = static_cast<int>(Chosen(kWhichPart)) + 1, colour = static_cast<int>(Chosen(kWhichColour)) + 1, crosshair = static_cast<int>(Chosen(kWhichCrosshair)) + 1, chat = static_cast<int>(Chosen(kWhichChat)) + 1;
     const bool same = Chosen("hud_same_color") >= .5f;
     for (int i = 0; i < kCount; i++) {
         const Control &c = kControls[i];
         if (!c.group) continue;
-        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == (c.section == 1 ? crosshair : colour);
+        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == (c.section == 1 ? crosshair : c.section == 6 ? chat : colour);
         if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
@@ -272,8 +290,8 @@ void WriteCaptions() {
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
-        if (s == 6) text = "Only the color changes, not how\nthick or how long.";
-        if (s == 7) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
+        if (s == 7) text = "Only the color changes, not how\nthick or how long.";
+        if (s == 8) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
         Virtual(kSetText, g_captions[s], text);
     }
 }
@@ -387,6 +405,7 @@ void AddTab(Panel dialog) {
     g_page = MakePage(dialog, "OxetPage", g_outer);
     const Panel sheet = g_page ? Make(kSheet, 0xAC, g_page, "OxetSections") : nullptr;
     if (!sheet) return;
+    At<int>(sheet, kTabWidth) = 44;   // the least a tab can be. The usual 64 leaves no room for all of them
     Call(kSetBounds, sheet, 12, 10, w + kExtra - 40, h - 100);
     int screenWidth = 4, screenHeight = 3;
     if (const Panel surface = *reinterpret_cast<Panel *>(g_menu + kSurface)) Virtual(kScreenSize, surface, &screenWidth, &screenHeight);

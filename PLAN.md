@@ -17,6 +17,7 @@ The first plan was too much at once. We build one small group of console command
 | Extra | Your own HUD: health, armor, ammo, money and timer, in the game's look or Oxet's | Built. Not yet tried in play |
 | Extra | Scope crosshair for sniper rifles: the old one off, length, gaps, thickness, outline, colour, a dot with its own colour | Built. Not yet tried in play |
 | Extra | Killfeed: place, size, time, colors, a box around your own kills | Built. Not yet tried in play |
+| Extra | Chat: place, size, time, colors, the line you type in | Built. Not yet tried in play |
 | Extra | FPS and ping instead of net_graph, with loss and choke if you want them | Built. Not yet tried in play |
 | Extra | Smoke and flash colors, never thinner or shorter | Built. Not yet tried in play |
 | 4 | Chosen after step 3 | |

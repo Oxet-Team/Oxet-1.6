@@ -86,6 +86,11 @@ int DrawText(int x, int y, char *text) {
     g_open = false;
     return x + w;
 }
+// The chat is drawn letter by letter, and those keep the last colour they were given.
+int DrawLetter(int x, int y, int letter, unsigned font) {
+    if (g_on) { LetGo(); g_open = false; GiveInk(); }
+    return g_next.pfnVGUI2DrawCharacter(x, y, letter, font);
+}
 void SetSprite(HSPRITE sprite, int r, int g, int b) { g_picture = {sprite, r, g, b}; g_next.pfnSPR_Set(sprite, r, g, b); }
 void DrawPicture(int frame, int x, int y, const rect_s *r) {
     const auto known = [&] {
@@ -264,6 +269,7 @@ void killfeed::WrapEngine(cl_enginefunc_t *list) {
     list->pfnDrawConsoleString = DrawText;
     list->pfnDrawSetTextColor = SetTextColour;
     list->pfnGetCvarFloat = GetNumber;
+    if (list->pfnVGUI2DrawCharacter) list->pfnVGUI2DrawCharacter = DrawLetter;
     list->pfnHookUserMsg = HookMessage;
 }
 

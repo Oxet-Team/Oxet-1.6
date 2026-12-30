@@ -14,6 +14,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
 | Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1` |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
+| Chat | `chat_help` | `chat_reset` | you change something |
 | Smoke and flash colours | `effects_help` | `effects_reset` | you choose a colour |
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
@@ -143,7 +144,7 @@ Setting a colour for one part switches `hud_same_color` to 0. If two parts would
 
 All of this works with both styles. With `hud_style 0`, everything at its normal value looks exactly like the game's own, and only the parts you change are different.
 
-Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, chat, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
+Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
 
 ### Killfeed
 
@@ -165,6 +166,27 @@ Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same momen
 | `killfeed_icon_red`, `killfeed_icon_green`, `killfeed_icon_blue` | Only one part of that colour | 0 to 255 | 255, 80, 0 |
 
 It shows the same deaths as the game's own, at most four at a time. With everything at its normal value the game draws it itself. Killing a teammate keeps its green weapon, so you can still tell. `killfeed_time` takes the place of the game's `hud_deathnotice_time`; at 6 the game's own setting counts. A different size needs the game's OpenGL mode.
+
+### Chat
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `chat_x` | Place across the screen: 0 is left, 100 is right | 0 to 100 | 0 |
+| `chat_y` | Place down the screen: 0 is top, 100 is where the game has it | 0 to 100 | 100 |
+| `chat_scale` | Size | 0.5 to 3 | 1 |
+| `chat_time` | Seconds until the oldest message goes | 1 to 60 | 5 |
+| `chat_background` | Dark plate behind the messages. 0 is none, 255 is solid | 0 to 255 | 0 |
+| `chat_typing` | 1 puts the line you type in above the messages. The game has it at the top left of the screen | 0 or 1 | 0 |
+| `chat_color` | Color of the text: red, green, blue. For example `chat_color 255 255 255` | 0 to 255 each | 255 180 30 |
+| `chat_ct_color` | Color of CT names | 0 to 255 each | 153 204 255 |
+| `chat_t_color` | Color of T names | 0 to 255 each | 255 64 64 |
+| `chat_red`, `chat_green`, `chat_blue` | Only one part of the text's color | 0 to 255 | 255, 180, 30 |
+| `chat_ct_red`, `chat_ct_green`, `chat_ct_blue` | Only one part of that color | 0 to 255 | 153, 204, 255 |
+| `chat_t_red`, `chat_t_green`, `chat_t_blue` | Only one part of that color | 0 to 255 | 255, 64, 64 |
+| `chat_help` | Lists these with their current values | | |
+| `chat_reset` | Puts everything back to normal | | |
+
+With everything at its normal value the game draws its chat itself. It never shows a message the game would hide, such as those of dead players while you are alive, and at most five lines like the game. Other colors a server uses stay as they are; only text in a team's color takes the one you chose for that team. When it is bigger, long messages continue on the next line. `chat_time` takes the place of the game's `hud_saytext_time`; at 5 the game's own setting counts. `hud_saytext 0` still hides the chat. A different size needs the game's OpenGL mode.
 
 ### FPS and ping
 
@@ -238,16 +260,8 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | Command | What it will do |
 |---|---|
 | `viewmodel_hand` | Left or right hand |
-| `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/mishamumladze/Oxet-1.6/issues/1)) |
+| `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/Oxet-Team/Oxet-1.6/issues/1)) |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
-
-### Chat
-
-| Command | What it will do |
-|---|---|
-| `chat_x`, `chat_y`, `chat_scale` | Move and resize it |
-| `chat_time` | How long messages stay |
-| `chat_color` | Text colour |
 
 ### Scoreboard
 

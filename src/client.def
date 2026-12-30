@@ -8,7 +8,7 @@ EXPORTS
   CreateInterface = Forward_CreateInterface
   Demo_ReadBuffer = Forward_Demo_ReadBuffer
   HUD_AddEntity = Forward_HUD_AddEntity
-  HUD_ChatInputPosition = Forward_HUD_ChatInputPosition
+  HUD_ChatInputPosition = Oxet_HUD_ChatInputPosition
   HUD_ConnectionlessPacket = Forward_HUD_ConnectionlessPacket
   HUD_CreateEntities = Oxet_HUD_CreateEntities
   HUD_DirectorMessage = Forward_HUD_DirectorMessage

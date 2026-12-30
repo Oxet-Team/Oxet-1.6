@@ -22,7 +22,7 @@ letters::Words letters::Write(const std::string &text, int tall) {
     const HGDIOBJ oldFont = SelectObject(dc, font);
     SIZE is{};
     GetTextExtentPoint32W(dc, wide.c_str(), static_cast<int>(wide.size()), &is);
-    out.width = std::clamp<int>(is.cx + 2, 1, 2048); out.height = std::clamp<int>(is.cy, 1, 256);
+    out.width = std::clamp<int>(is.cx + 2, 1, 4096); out.height = std::clamp<int>(is.cy, 1, 256);
     out.ink.assign(static_cast<size_t>(out.width) * out.height, 0);
     BITMAPINFO info{{sizeof(BITMAPINFOHEADER), out.width, -out.height, 1, 32}};
     DWORD *ink = nullptr;

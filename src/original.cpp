@@ -15,6 +15,7 @@ HudInitFn CreateEntities;
 HudInitFn HudShutdown;
 void (*TxferLocalOverrides)(entity_state_s *, const clientdata_s *);
 int (*IsThirdPerson)();
+void (*ChatInputPosition)(int *, int *);
 }
 
 #define X(name) extern "C" void *original_##name;
@@ -69,6 +70,7 @@ extern "C" void __cdecl original::LoadOriginal() {
     Find(dll, "HUD_Shutdown", HudShutdown);
     Find(dll, "HUD_TxferLocalOverrides", TxferLocalOverrides);
     Find(dll, "CL_IsThirdPerson", IsThirdPerson);
+    Find(dll, "HUD_ChatInputPosition", ChatInputPosition);
     if (!Initialize || !HudInit || !CalcRefdef) Stop(L"This version of Counter-Strike is not supported: client_orig.dll is missing functions Oxet needs.");
     loaded = true;
 }

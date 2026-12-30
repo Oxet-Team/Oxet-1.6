@@ -2,6 +2,7 @@
 //   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
+#include "chat.h"
 #include "killfeed.h"
 #include "letters.h"
 #include "scope.h"
@@ -96,7 +97,7 @@ int TextTall() { return H < 600 ? 12 : H < 768 ? 13 : H < 1024 ? 14 : H < 1200 ?
 void TextSize(const char *t, int *w, int *h) { *w = letters::Write(t, TextTall()).width - 2; *h = TextTall() + 1; }
 int SayText(int x, int y, char *t) {
     const letters::Words words = letters::Write(t, TextTall());
-    g_said.push_back({t, x, y, int(lroundf(g_textInk[0] * 255)), int(lroundf(g_textInk[1] * 255)), int(lroundf(g_textInk[2] * 255))});
+    if (*t) g_said.push_back({t, x, y, int(lroundf(g_textInk[0] * 255)), int(lroundf(g_textInk[1] * 255)), int(lroundf(g_textInk[2] * 255))});
     for (int pass = 1; pass >= 0; pass--) {
         if (pass) glColor3f(0, 0, 0); else glColor3fv(g_textInk);
         glBegin(GL_QUADS); for (int j = 0; j < words.height; j++) for (int i = 0; i < words.width; i++) if (words.ink[size_t(j) * words.width + i] > 127) Box(x + i + pass, y + j + pass, 1, 1); glEnd();
@@ -104,6 +105,26 @@ int SayText(int x, int y, char *t) {
     g_textInk[0] = g_textInk[1] = g_textInk[2] = 1;
     return x + words.width - 2;
 }
+// The letters of the chat. These keep the last colour the engine was given.
+struct Letter { int x, y, letter, r, g, b; bool operator==(const Letter &) const = default; };
+std::vector<Letter> g_letters2;
+const letters::Words &Glyph(int letter) {
+    static std::map<int, letters::Words> known;
+    const auto [at, made] = known.try_emplace(letter);
+    if (made) at->second = letters::Write(chat::Utf8(std::wstring(1, static_cast<wchar_t>(letter))), TextTall());
+    return at->second;
+}
+int DrawLetter(int x, int y, int letter, unsigned) {
+    const letters::Words &w = Glyph(letter);
+    g_letters2.push_back({x, y, letter, int(lroundf(g_textInk[0] * 255)), int(lroundf(g_textInk[1] * 255)), int(lroundf(g_textInk[2] * 255))});
+    for (int pass = 1; pass >= 0; pass--) {
+        if (pass) glColor3f(0, 0, 0); else glColor3fv(g_textInk);
+        glBegin(GL_QUADS); for (int j = 0; j < w.height; j++) for (int i = 0; i < w.width; i++) if (w.ink[size_t(j) * w.width + i] > 127) Box(x + i + pass, y + j + pass, 1, 1); glEnd();
+    }
+    return w.width - 2;
+}
+int __fastcall LetterHeight(void *, void *, unsigned) { return TextTall(); }
+void __fastcall LetterWidth(void *, void *, unsigned, int letter, int *before, int *wide, int *after) { *before = 0; *wide = Glyph(letter).width - 2; *after = 0; }
 struct { const char *name; int team; } g_players[] = {{nullptr, 0}, {"You", 2}, {"Viktor", 1}, {"L\xC3\xA9on", 2}, {"xX_a_very_long_player_name_Xx", 1}, {"Watcher", 3}};
 void __fastcall ScreenSize(void *, void *, int *w, int *h) { *w = W; *h = H; }
 void __fastcall BaseSize(void *, void *, int *w, int *h) { *w = 640; *h = 480; }
@@ -220,6 +241,7 @@ int main(int argc, char **argv) {
     engine.pfnFillRGBA = Fill; engine.pfnFillRGBABlend = FillBlend;
     engine.pfnDrawString = [](int x, int y, const char *t, int r, int g, int b) { g_letters++; if (!strcmp(t, ":")) { glColor3ub(GLubyte(r), GLubyte(g), GLubyte(b)); glBegin(GL_QUADS); Box(x + 2, y + 6, 4, 4); Box(x + 2, y + 15, 4, 4); glEnd(); } return 8; };
     engine.pfnDrawConsoleString = SayText; engine.pfnDrawConsoleStringLen = TextSize; engine.pfnDrawSetTextColor = [](float r, float g, float b) { g_textInk[0] = r; g_textInk[1] = g; g_textInk[2] = b; };
+    engine.pfnVGUI2DrawCharacter = DrawLetter;
     engine.pfnGetScreenInfo = [](SCREENINFO *s) { s->iWidth = W; s->iHeight = H; s->iFlags = 1; s->iCharHeight = 16; for (short &w : s->charWidths) w = 8; return 1; };
     engine.pfnHookUserMsg = [](char *n, pfnUserMsgHook f) { g_hooks[n] = f; return 1; };
     engine.GetClientTime = [] { return g_now; }; engine.GetLocalPlayer = [] { return &g_entities[1]; }; engine.GetEntityByIndex = [](int i) { return &g_entities[i & 31]; };
@@ -235,7 +257,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -243,6 +265,7 @@ int main(int argc, char **argv) {
     FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
     g_surfaceTable[32] = reinterpret_cast<void *>(ScreenSize);   // the killfeed's places depend on both
     g_surfaceTable[8] = reinterpret_cast<void *>(RectColour); g_surfaceTable[9] = reinterpret_cast<void *>(FillRect_);
+    g_surfaceTable[62] = reinterpret_cast<void *>(LetterHeight); g_surfaceTable[63] = reinterpret_cast<void *>(LetterWidth);
     g_surfaceTable[82] = reinterpret_cast<void *>(BaseSize);
     SetCurrentDirectoryA(g_game.c_str());
     const Factory files = Load(g_game + "\\FileSystem_Stdio.dll"), vgui = Load(g_game + "\\vgui2.dll"), menu = Load(g_game + "\\valve\\cl_dlls\\GameUI.dll");
@@ -267,8 +290,8 @@ int main(int argc, char **argv) {
         // Sky, a wall and sand, so the picture has bright and dark places.
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
-        g_drawn = g_lines = g_letters = 0; g_said.clear(); g_rects.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); stats::AfterRedraw();
+        g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); windows = &quietTable;
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); stats::AfterRedraw();
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -387,6 +410,12 @@ int main(int argc, char **argv) {
         g_commands.at("effects_reset")();
     }
 
+    const auto area = [&](const Pixels &x, const Pixels &y) {
+        std::array<int, 4> r{W, H, 0, 0};
+        for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
+        return r;
+    };
+    const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
     // The killfeed: real deaths, sent to the game the way a server does.
     {
         for (int i = 1; i <= 5; i++) *reinterpret_cast<short *>(dll + 0x12F44A + i * 116) = static_cast<short>(g_players[i].team);
@@ -394,12 +423,6 @@ int main(int argc, char **argv) {
             std::vector<int> d{killer, victim, head}; for (const char *c = with; ; c++) { d.push_back(*c); if (!*c) break; }
             windows = &quietTable; Send("DeathMsg", d); windows = nullptr;
         };
-        const auto area = [&](const Pixels &x, const Pixels &y) {
-            std::array<int, 4> r{W, H, 0, 0};
-            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
-            return r;
-        };
-        const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
         const auto normal_ = [&] { for (const char *n : killfeed::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
         const auto count = [&](const Pixels &p, const std::array<int, 4> &r, int red, int green, int blue) { int n = 0; for (int j = r[1]; j < r[3]; j++) for (int i = r[0]; i < r[2]; i++) { const uint8_t *c = &p[(size_t(H - 1 - j) * W + i) * 3]; n += abs(c[0] - red) < 3 && abs(c[1] - green) < 3 && abs(c[2] - blue) < 3; } return n; };
         g_now += 30; normal_(); redraw(); const Pixels none = still();
@@ -435,6 +458,72 @@ int main(int argc, char **argv) {
         g_typed = {"killfeed_t_color", "9", "8", "7"}; g_commands.at("killfeed_t_color")(); Check(Var("killfeed_t_red")->value == 9 && Var("killfeed_t_blue")->value == 7, "killfeed_t_color sets all three");
         g_commands.at("killfeed_reset")(); Check(Var("killfeed_t_red")->value == 255 && Var("killfeed_me")->value == 0, "killfeed_reset");
         g_now += 30; redraw();
+    }
+
+    // The chat: real messages, sent the way a server does.
+    {
+        *reinterpret_cast<unsigned *>(dll + 0x125648) = 5;   // the game's letters. It got none, because there is no menu here
+        Var("con_color", "255 180 30");
+        const auto say = [&](int who, const std::string &format, const std::string &text) {
+            std::vector<int> d{who}; for (const std::string &part : {format, std::string(), text, std::string(), std::string()}) { for (char c : part) d.push_back(static_cast<unsigned char>(c)); d.push_back(0); }
+            windows = &quietTable; Send("SayText", d); windows = nullptr;
+        };
+        const std::string everyone = "\x02%s1 :  %s2", team = "\x01(Terrorist) \x03%s1\x01 :  %s2";
+        const auto normal_ = [&] { for (const char *n : chat::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto quietNow = [&] { for (int i = 0; i < 8; i++) { g_now += 70; redraw(); } };
+        const auto words = [&] {   // the letters on the screen as lines, without the black ones below them
+            std::vector<Said> out;
+            for (const Letter &l : g_letters2) {
+                if (!l.r && !l.g && !l.b) continue;
+                if (out.empty() || out.back().y != l.y || out.back().r != l.r || out.back().g != l.g || out.back().b != l.b) out.push_back({"", l.x, l.y, l.r, l.g, l.b});
+                out.back().text += chat::Utf8(std::wstring(1, static_cast<wchar_t>(l.letter)));
+            }
+            return out;
+        };
+        normal_(); quietNow(); Check(g_letters2.empty(), "no chat yet"); const Pixels none = still();
+        say(1, everyone, "nice shot"); say(2, everyone, "rush B, no stop"); say(4, team, "\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"); say(3, "\x04[Server]\x01 Round draw, %s2", "money back");
+        const Pixels theirChat = still(); save("chat_game", theirChat); const std::vector<Letter> game = g_letters2; const std::vector<Said> lines = words(); const auto at = area(none, theirChat); show("the game's chat", at);
+        for (const Said &l : lines) printf("  %-34s %d %d  %d %d %d\n", l.text.c_str(), l.x, l.y, l.r, l.g, l.b);
+        Check(lines.size() == 9 && lines[0].text == "You" && lines[0].r == 153 && lines[2].text == "Viktor" && lines[2].g == 64, "the game shows its chat with names in team colours");
+        // How it was found: a killfeed that is not the game's own kept the colours of the chat to itself.
+        g_vars["killfeed_me"].value = 1; still(); Check(g_letters2 == game, "a changed killfeed leaves the chat's colours alone"); g_vars["killfeed_me"].value = 0;
+        set("chat_background", 1); still(); Check(g_letters2 == game, "held back and drawn again, every letter is where it was and in its own colour");
+        g_vars["killfeed_me"].value = 1; still(); Check(g_letters2 == game, "also together with a changed killfeed"); g_vars["killfeed_me"].value = 0;
+        set("chat_background", 140); save("chat_plate", still()); normal_();
+        set("chat_red", 1); set("chat_green", 2); set("chat_blue", 3); still(); { bool ok = true; const auto now2 = words(); for (size_t i = 0; i < lines.size() && i < now2.size(); i++) ok &= lines[i].r == 255 && lines[i].g == 180 ? now2[i].r == 1 && now2[i].g == 2 && now2[i].b == 3 : now2[i] == lines[i]; Check(ok && now2.size() == lines.size(), "chat_color changes the text, and not names or colours a server chose"); }
+        Var("con_color")->string = _strdup("10 20 30"); still(); { const auto now2 = words(); Check(now2.size() == lines.size() && now2[1].r == 1 && now2[0] == lines[0], "also when the console has another colour"); } normal_(); set("chat_background", 1); still(); { const auto now2 = words(); Check(now2.size() == lines.size() && now2[1].r == 10 && now2[1].b == 30, "which stays when you choose none"); } Var("con_color")->string = _strdup("255 180 30");
+        normal_(); set("chat_t_red", 7); set("chat_ct_blue", 8); still(); { const auto now2 = words(); Check(now2.size() == lines.size() && now2[2].r == 7 && now2[0].b == 8 && now2[1] == lines[1], "names have the colours you choose"); }
+        // Places.
+        normal_(); set("chat_y", 0); const auto up = area(none, still()); show("top", up); Check(up[1] >= 10 && up[1] < 20 && up[0] < 20 && up[3] < H / 3, "it moves to the top, and nothing stays behind");
+        set("chat_x", 100); const auto right = area(none, still()); show("right", right); Check(right[2] <= W && right[2] > W - 20 && right[0] > W / 3, "and to the right"); { const auto now2 = words(); bool ok = now2.size() == lines.size(); for (size_t i = 0; ok && i < lines.size(); i++) ok = now2[i].text == lines[i].text; Check(ok, "with all of its text"); }
+        const std::string novel = "this is a very long message that goes on and on, because some people like to explain every detail of the last round to everyone who still wants to read it, and even to those who do not";
+        say(3, everyone, novel); say(2, everyone, std::string(180, 'W'));
+        normal_(); const Pixels longs = still(); save("chat_long", longs); show("long messages, the game's own", area(none, longs));
+        set("chat_x", 50); const auto middle = area(none, still()); show("long messages from the middle", middle); Check(middle[0] >= 0 && middle[2] <= W, "a long message still fits");
+        for (const float big : {.5f, 1.5f, 3.f}) {
+            normal_(); set("chat_scale", big); const Pixels p = still(); save(big < 1 ? "chat_small" : big < 2 ? "chat_big" : "chat_huge", p); const auto a2 = area(none, p); show("resized", a2);
+            Check(g_letters2.empty() && a2[0] >= 5 && a2[2] <= W && a2[1] >= 5 && a2[3] <= at[1] + 5 * TextTall() + 4, "another size stays on the screen and above your health, " + std::to_string(big));
+        }
+        set("chat_scale", 1.5f); set("chat_x", 100); set("chat_y", 30); set("chat_background", 120); save("chat_moved", still());
+        Check(glGetError() == 0, "no drawing errors in the chat");
+        // Text of something else, right after the chat, must go through with its own colour.
+        normal_(); quietNow(); say(1, everyone, "hi"); set("chat_red", 9);
+        { int x = 0, y = 0; still(); const auto now2 = words(); if (!now2.empty()) { x = now2[0].x; y = now2[0].y; } g_letters2.clear(); chat::BeforeRedraw(&g_surface); char empty_[] = "";
+          list.pfnDrawConsoleString(10, y, empty_); list.pfnDrawSetTextColor(0, 0, 0); int end = x; for (const char *c = "hi"; *c; c++) end += list.pfnVGUI2DrawCharacter(end, y, *c, 5); list.pfnDrawSetTextColor(1, 1, 1); end = x; for (const char *c = "hi"; *c; c++) end += list.pfnVGUI2DrawCharacter(end, y, *c, 5);
+          list.pfnDrawSetTextColor(0, 1, 0); list.pfnVGUI2DrawCharacter(64, 128, 'Z', 5); const size_t passed = g_letters2.size(); const Letter z = passed ? g_letters2[0] : Letter{}; chat::AfterRedraw();
+          Check(passed == 1 && z == Letter{64, 128, 'Z', 0, 255, 0} && g_letters2.size() == 5, "other letters after the chat go straight through"); }
+        // The line you type in.
+        const auto typed = [&] { int x = 8, y = 0; chat::PlaceTyping(&x, &y); return std::pair(x, y); };
+        normal_(); still(); Check(typed() == std::pair(8, 0), "the line you type in stays where the game has it"); set("chat_typing", 1); still(); { const auto [x, y] = typed(); printf("typing at %d %d, messages at %d\n", x, y, at[1]); Check(x == 10 && y < words()[0].y - TextTall() && y > words()[0].y - 2 * TextTall(), "or right above the messages"); Check(g_letters2.size() == game.size() || !g_letters2.empty(), "which stay as they are"); }
+        set("chat_y", 0); set("chat_x", 100); still(); { const auto [x, y] = typed(); Check(y >= 5 && y < words()[0].y - TextTall() && x < W * .65f, "it comes along, with room to type"); }
+        // How long they stay.
+        normal_(); quietNow(); say(1, everyone, "one"); say(1, everyone, "two"); g_now += 4; redraw(); const size_t early = words().size(); g_now += 2; redraw(); const size_t later = words().size(); Check(early == 4 && later == 2, "the oldest goes after five seconds, " + std::to_string(early) + " " + std::to_string(later));
+        quietNow(); set("chat_time", 20); redraw(); say(1, everyone, "one"); g_now += 18; redraw(); const size_t stays = words().size(); g_now += 3; redraw(); Check(stays == 2 && words().empty(), "or as long as you say");
+        Var("hud_saytext_time")->value = 5; set("chat_time", 5); redraw(); Check(Var("hud_saytext_time")->value == 5, "and back to the game's own");
+        // What the game hides stays hidden.
+        say(1, everyone, "secret"); set("chat_red", 9); Var("hud_saytext")->value = Var("hud_saytext_internal")->value = 0; still(); Check(g_letters2.empty(), "hud_saytext 0 hides the chat, whatever you set"); Var("hud_saytext")->value = Var("hud_saytext_internal")->value = 1; still(); Check(!g_letters2.empty(), "and 1 shows it again");
+        g_typed = {"chat_ct_color", "9", "8", "7"}; g_commands.at("chat_ct_color")(); Check(Var("chat_ct_red")->value == 9 && Var("chat_ct_blue")->value == 7, "chat_ct_color sets all three");
+        g_commands.at("chat_reset")(); Check(Var("chat_ct_red")->value == 153 && Var("chat_red")->value == 255, "chat_reset"); quietNow();
     }
 
     // Commands.
@@ -531,12 +620,6 @@ int main(int argc, char **argv) {
         // Drawing.
         static net_api_s net{}; net.Status = [](net_status_s *s) { *s = {}; s->connected = 1; s->latency = .045; s->packet_loss = 0; }; engine.pNetAPI = &net; Var("cl_updaterate")->value = 100;
         const auto normal_ = [&] { for (const char *n : stats::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
-        const auto area = [&](const Pixels &x, const Pixels &y) {
-            std::array<int, 4> r{W, H, 0, 0};
-            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
-            return r;
-        };
-        const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
         const auto settle = [&] { for (int i = 0; i < 70; i++) { still(); Sleep(10); } return still(); };
         normal_(); g_now += 30; redraw(); const Pixels none = settle(); Check(none == still(), "off, nothing is drawn");
         set("stats_warn", 0); set("stats_fps", 1); set("stats_ping", 1); const Pixels both = settle(); save("stats", both); const auto top = area(none, both); show("FPS and ping", top);
