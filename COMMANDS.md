@@ -280,11 +280,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 
 **None of these work yet.** They come from the features in [PLAN.md](PLAN.md). The names can still change, and the order is not decided.
 
-### Crosshair, later
-
-| Command | What it will do |
-|---|---|
-
 ### Viewmodel, later
 
 | Command | What it will do |
