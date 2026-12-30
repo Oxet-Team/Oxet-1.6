@@ -2,11 +2,11 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.15.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.16.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
-Open Options and choose the **Oxet** tab. It has ten parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar, HUD, Killfeed, Chat, Buy (four buy menus), Effects (smoke and flash colors) and FPS (with ping, packet loss and choke). All except Video have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+Open Options and choose the **Oxet** tab. It has eleven parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar, HUD, Killfeed, Chat, Buy (four buy menus), Effects (smoke and flash colors), FPS (with ping, packet loss and choke) and Setups (save, load and share). All except Video and Setups have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
 
 The same settings are console commands:
 
@@ -22,6 +22,7 @@ The same settings are console commands:
 | Buy menu | `buymenu_style 1`, `2` or `3`, then `buymenu_help` |
 | FPS and ping, instead of `net_graph` | `stats_fps 1` and `stats_ping 1`, then `stats_help` |
 | Smoke and flash colors | `effects_help` |
+| Save, load and share a setup or a crosshair | `oxet_help` |
 | Your own body in first person | `firstperson_body 1`, then look down |
 | Ray tracing | `rt 1`, then `rt_help` |
 
@@ -39,6 +40,7 @@ The same settings are console commands:
 - **Chat:** the game draws it letter by letter. If you change it, Oxet catches those letters and draws them again in their new place, size and color. Messages the game does not draw never reach Oxet.
 - **Buy menu:** Oxet takes over the `buy` command, makes the same two checks as the game (in the buy zone, alive) and sends the server the same commands the game's buttons send. The pictures are the game's own. While the wheel or the columns are open, what the mouse would have turned moves the pointer instead.
 - **FPS and ping:** Oxet counts the frames itself and asks the engine for ping and packet loss. The engine keeps choke to itself, so Oxet looks up where it is stored and only reads it. If that place does not look exactly as expected, choke shows a line and the rest still works.
+- **Setups:** each one is a text file with names and numbers in `cstrike\oxet`. Oxet reads it as nothing else, because it can come from a stranger: unknown names are skipped and nothing is ever run. A crosshair code holds the same kind of numbers, with a check at the end that notices a wrong letter.
 - **Smoke and flash colors:** Oxet notices when the game sets off a smoke grenade. It colors the thin stream there, and the puffs of the cloud while the game's particle library draws them. It also changes the color of a white flash when it starts. Thickness, strength and time are never touched.
 - **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.
 - **Ray tracing:** it reads the map file and, for each pixel, sends rays through the map on the graphics card. Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.

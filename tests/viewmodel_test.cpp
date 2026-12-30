@@ -1,10 +1,14 @@
 // Loads Oxet the way the engine does and checks what each console command really does.
 #include "sdk.h"
+#include "fake_clipboard.h"
 
 #include <GL/gl.h>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -275,6 +279,69 @@ int main() {
 
     g_console.clear(); g_commands.at("effects_help")();
     for (const char *name : {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"}) Check(g_console.find(name) != std::string::npos && g_vars[name].flags & FCVAR_ARCHIVE, "effects_help lists every setting, and it is saved");
+
+    // Setups: every setting under a name, and back. The files go next to this test.
+    {
+        namespace fs = std::filesystem;
+        const fs::path folder = fs::path(path).parent_path().parent_path() / "oxet"; fs::remove_all(folder);
+        Check(fake::Install(oxet) == 6, "the test has its own clipboard");
+        for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) v.second.value = static_cast<float>(atof(v.second.string));
+        const auto run = [&](const char *command, const std::vector<std::string> &words = {}) { g_typed = {command}; g_typed.insert(g_typed.end(), words.begin(), words.end()); g_console.clear(); g_commands.at(command)(); return g_console; };
+        const auto everything = [&] { std::map<std::string, float> all; for (auto &v : g_vars) all[v.first] = v.second.value; return all; };
+        const auto put = [&](const std::map<std::string, float> &all) { for (auto &v : all) g_vars[v.first].value = v.second; };
+        const auto write = [&](const char *name, const std::string &text) { std::ofstream(folder / name, std::ios::binary) << text; };
+        const auto read = [&](const char *name) { std::ifstream f(folder / name, std::ios::binary); return std::string(std::istreambuf_iterator<char>(f), {}); };
+        const auto has = [](const std::string &all, const char *part) { return all.find(part) != std::string::npos; };
+        g_vars["cl_bob"].value = .3f; const float bob = g_vars["cl_bob"].value; const auto plain = everything();
+        Check(has(run("oxet_load"), "not saved a setup yet") && has(run("oxet_undo"), "nothing to bring back") && has(run("oxet_save"), "Type a name"), "with nothing saved the commands explain themselves");
+
+        // Every setting gets a value of its own, is saved, and comes back.
+        int n = 0; for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) if (++n % 3) v.second.value += v.second.value >= 10 ? -.5f : v.first == "rt_shadows" || v.first == "hud_same_color" || v.first == "radar_rotate" || v.first == "radar_round" || v.first == "stats_warn" ? -.25f : .25f;
+        g_vars["crosshair_style"].value = 1; const auto mine = everything(); Check(run("oxet_save", {"zaki"}) == "Saved as zaki.\n", "oxet_save"); const std::string file = read("zaki.txt");
+        for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(has(file, ("\n" + v.first + " ").c_str()), ("the file has " + v.first).c_str()); Check(!has(file, "cl_bob"), "and nothing of the game's");
+        put(plain); g_vars["cl_bob"].value = bob; Check(has(run("oxet_load"), "  zaki\n"), "oxet_load alone lists it"); Check(has(run("oxet_load", {"ZAKI"}), "Loaded zaki."), "oxet_load");
+        for (auto &v : mine) if (g_vars[v.first].flags & FCVAR_ARCHIVE) Check(Near(g_vars[v.first].value, v.second), (v.first + " comes back").c_str());
+        Check(run("oxet_load", {"zaki"}) == "These are already your settings.\n", "loading it twice says so");
+        Check(has(run("oxet_undo"), "are back") && everything() == plain, "oxet_undo brings back what was there"); run("oxet_undo"); Check(Near(g_vars["hud_scale"].value, mine.at("hud_scale")), "and again goes forward"); run("oxet_undo"); Check(everything() == plain, "and back");
+
+        // Trying one friend's setup after another never pushes your own out.
+        put(plain); g_vars["hud_red"].value = 11; const auto own = everything(); write("a.txt", "oxet_setup 1\nhud_red 21\noxet_end\n"); write("b.txt", "oxet_setup 1\nhud_red 22\noxet_end\n"); write("c.txt", "oxet_setup 1\nhud_red 23\noxet_end\n");
+        for (const char *f_ : {"a", "b", "c"}) run("oxet_load", {f_}); Check(g_vars["hud_red"].value == 23, "three in a row"); run("oxet_undo"); Check(everything() == own, "your own come back, not the one before");
+        run("oxet_undo"); Check(g_vars["hud_red"].value == 23, "back to the last"); run("oxet_load", {"a"}); run("oxet_undo"); Check(everything() == own, "also after going back and forth");
+        run("oxet_load", {"a"}); g_vars["hud_red"].value = 99; run("oxet_load", {"b"}); run("oxet_undo"); Check(g_vars["hud_red"].value == 99, "but once you change something, it is yours");
+        put(plain);
+
+        // Saving over one asks first.
+        g_vars["hud_red"].value = 7; Check(has(run("oxet_save", {"zaki"}), "Save once more") && read("zaki.txt") == file, "it asks before it replaces one"); run("oxet_save", {"other"}); Check(has(run("oxet_save", {"zaki"}), "Save once more"), "only straight after"); run("oxet_save", {"zaki"}); Check(has(read("zaki.txt"), "hud_red 7\n"), "the second time it does");
+        for (const char *bad : {"..\\evil", "../evil", "c:\\evil", "a.b", "con", "COM1", "a%s", "x*", "1234567890123456789012345678901234"}) Check(has(run("oxet_save", {bad}), "Use only letters"), "a name that could be a place is refused"); Check(run("oxet_save", {"two", "words"}) == "Saved as two words.\n" && fs::exists(folder / "two words.txt"), "spaces are fine");
+        size_t files = 0; for (auto &e : fs::directory_iterator(folder)) { files++; Check(e.path().extension() == ".txt" || e.path().extension() == ".undo", "nothing half written stays behind"); } Check(files == 7, "only these files are made");
+        for (const char *bad : {"..\\cl_dlls\\client", "previous", "previous.undo", "nothing"}) Check(has(run("oxet_load", {bad}), "There is no setup"), "only setups in the folder can be loaded"); Check(has(run("oxet_load", {"a.txt"}), "Loaded a."), "with .txt behind it is fine too"); put(plain);
+
+        // Files from a stranger.
+        fs::copy_file(folder / "zaki.txt", folder / "100%n (1).txt"); Check(!has(run("oxet_load"), "%"), "a % never reaches the console"); Check(has(run("oxet_load", {"100%n (1)"}), "Loaded 100"), "a copy with (1) behind its name works"); put(plain);
+        const auto refused = [&](const std::string &text, const char *why) { write("bad.txt", text); const auto was = everything(); const std::string says = run("oxet_load", {"bad"}); Check(has(says, "was not loaded") && has(says, why) && everything() == was, (std::string("changes nothing: ") + why).c_str()); };
+        refused("", "not an Oxet setup"); refused("bind w kill\n", "not an Oxet setup"); refused(file.substr(0, file.find("\n", file.size() / 2) + 1), "the end is missing"); refused(file.substr(0, file.size() / 2), ""); refused("oxet_setup 1\nhud_red 5; quit\noxet_end\n", "not a name and a number"); refused("oxet_setup 1\nhud_red nan\noxet_end\n", "not a name and a number"); refused("oxet_setup 1\nhud_red inf\noxet_end\n", "not a name and a number"); refused("oxet_setup 1\nhud_red\noxet_end\n", "not a name and a number"); refused("oxet_setup 2\nhud_red 5\noxet_end\n", "newer version"); refused("oxet_setup 1\nhud_red 5\noxet_end\nquit\n", "behind its end"); refused(std::string("oxet_setup 1\nhud_red 5\0quit\noxet_end\n", 37), "not a name and a number");
+        write("big.txt", std::string(70000, '/')); Check(has(run("oxet_load", {"big"}), "could not be read"), "a huge file is not read");
+        write("limits.txt", "\xEF\xBB\xBFoxet_setup 1\r\nhud_red 9999\r\nhud_scale -5\r\ncl_bob 1\r\nsv_cheats 1\r\nrt 1\r\noxet_end\r\n"); const std::string limits = run("oxet_load", {"limits"});
+        Check(g_vars["hud_red"].value == 255 && g_vars["hud_scale"].value == .5f, "values stop at their limits"); Check(g_vars["cl_bob"].value == bob && !g_vars.count("sv_cheats") && has(limits, "newer version"), "the game's own settings cannot be touched"); Check(has(limits, "ray tracing"), "it says when ray tracing goes on");
+        put(plain); g_vars["buymenu_style"].value = 2; write("old.txt", "oxet_setup 1\nhud_red 40\noxet_end\n"); run("oxet_load", {"old"}); Check(g_vars["buymenu_style"].value == 0 && g_vars["hud_red"].value == 40, "one from an older Oxet leaves what it did not know at normal"); put(plain);
+
+        // Crosshair codes.
+        Check(has(run("crosshair_share"), "Choose Oxet's first"), "the game's own crosshair has no code"); g_vars["crosshair_style"].value = 2; g_vars["crosshair_size"].value = 12; g_vars["crosshair_red"].value = 255; g_vars["crosshair_dot"].value = 1; const auto cross = everything();
+        run("crosshair_share"); const std::string code = fake::g_copied; printf("a crosshair code: %s, %zu letters\n", code.c_str(), code.size()); Check(has(g_console, code.c_str()) && code.starts_with("OXET-") && code.size() < 40, "crosshair_share shows and copies a short code");
+        put(plain); g_vars["scope_red"].value = 77; Check(has(run("crosshair_load", {code}), "now use that crosshair"), "crosshair_load"); for (auto &v : cross) if (v.first.starts_with("crosshair_")) Check(Near(g_vars[v.first].value, v.second), "every part of the crosshair arrives"); Check(g_vars["scope_red"].value == 77, "the rest stays");
+        run("oxet_undo"); Check(g_vars["crosshair_style"].value == 0, "oxet_undo works for a crosshair too"); std::string low = code; for (char &c : low) c = static_cast<char>(tolower(c)); Check(has(run("crosshair_load", {"look:", low, "nice"}), "now use"), "small letters and words around it are fine"); put(plain);
+        // This one was made by the first version that had codes. It has to keep working for ever.
+        Check(has(run("crosshair_load", {"OXET-0410R-10104-001ZZ-T6BZM-XN0"}), "now use") && g_vars["crosshair_size"].value == 12 && g_vars["crosshair_red"].value == 255 && g_vars["crosshair_style"].value == 2, "an old code still works"); put(plain);
+        int slipped = 0; for (size_t at = 5; at < code.size(); at++) for (const char *c = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; *c; c++) { if (code[at] == '-' || code[at] == *c) continue; std::string wrong = code; wrong[at] = *c; slipped += !has(run("crosshair_load", {wrong}), "Nothing was changed"); } Check(!slipped, "one wrong letter is always noticed");
+        for (size_t size = 0; size < code.size(); size++) slipped += !has(run("crosshair_load", {code.substr(0, size) + " "}), size ? "Nothing was changed" : "Paste a code"); Check(!slipped && everything() == plain, "and so is a code that was cut off"); for (const char *more : {"0", "00", "ABCDE", "%s%n"}) Check(has(run("crosshair_load", {code + more}), "Nothing was changed") || !strcmp(more, "%s%n"), "or has something behind it"); put(plain);
+        srand(1); for (int i = 0; i < 20000; i++) { std::string junk = i % 2 ? "OXET-" : "oxet_setup 1\n"; for (int k = rand() % 60; k > 0; k--) junk += static_cast<char>(rand() % 255 + 1); if (i % 2) slipped += !has(run("crosshair_load", {junk}), "Nothing was changed"); else if (i % 40 == 0) { write("bad.txt", junk); slipped += !has(run("oxet_load", {"bad"}), "was not loaded"); } } Check(!slipped && everything() == plain, "20000 kinds of nonsense change nothing");
+        fake::g_busy = true; g_vars["crosshair_style"].value = 1; Check(has(run("crosshair_share"), "could not be copied") && has(g_console, "OXET-"), "without a clipboard you still see the code"); fake::g_busy = false;
+        g_console.clear(); run("oxet_help"); puts(g_console.c_str()); for (auto &c : g_commands) if (c.first.starts_with("oxet_") || c.first == "crosshair_share" || c.first == "crosshair_load" || (c.first.ends_with("_help") && c.first != "oxet_help")) Check(has(g_console, c.first.c_str()) || c.first == "oxet_help", "oxet_help lists them all");
+        // When the folder cannot be made, nothing changes.
+        put(plain); fs::remove_all(folder); { std::ofstream(folder) << "in the way"; } Check(has(run("oxet_save", {"x"}), "could not be saved") && has(run("crosshair_load", {code}), "nothing was changed") && everything() == plain, "without a place to keep your settings nothing is changed"); fs::remove_all(folder);
+        g_vars["cl_bob"].value = .01f;
+    }
 
     // Everything Oxet adds has to be written down.
     std::string manual;

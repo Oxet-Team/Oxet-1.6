@@ -4,10 +4,12 @@
 #include "options_tab.h"
 #include "preview.h"
 #include "setting.h"
+#include "setups.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <string>
 #undef clamp   // the SDK has a macro with this name
 
 namespace {
@@ -25,12 +27,14 @@ enum : DWORD {
     kSliderEnds = 0x67290, kSliderChanged = 0x305B0, kSliderReset = 0x30550,
     kCheckChanged = 0x30D60, kCheckReset = 0x30D10, kCheckApply = 0x30CC0,
     kListStart = 0x31350, kListChanged = 0x314B0,
+    kButton = 0x3F2D0, kChooser = 0x58EF0,   // a list you can also type in
 };
 constexpr DWORD kMainPanel = 0xC3CA4, kSurface = 0xCA2EC, kDialogTable = 0x9B314;
 constexpr int kDialogHandle = 0xCC, kSliderTouched = 0xB7, kListChosen = 0x168, kTabWidth = 0x98;
 // The same for functions every control has, by their place in its table.
 enum : int {
-    kMessageName = 0, kOnMessage = 15, kDelete = 28, kSetVisible = 29, kPostSignal = 43, kPaint = 107, kPageReset = 158, kPageApply = 159, kPageSlots = 164,
+    kMessageName = 0, kOnMessage = 15, kDelete = 28, kSetVisible = 29, kPostSignal = 43, kPaint = 107, kOnCommand = 87, kPageReset = 158, kPageApply = 159, kPageSlots = 164,
+    kPutText = 134, kGetText = 137, kLongest = 171, kSetCommand = 196, kAddItem = 196, kClearItems = 203,
     kSheetAddPage = 134, kSetText = 135, kSliderValue = 135, kCheckValue = 174, kListAdd = 221,
     // and what the engine draws with
     kSetColour = 8, kSetPixels = 26, kSetTexture = 27, kDrawTexture = 29, kNewTexture = 31, kScreenSize = 32,
@@ -78,6 +82,7 @@ const Section kSections[] = {
     {"Buy", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::BuyMenu, 194, 10, 328, 0},
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
     {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
+    {"Setups", {20, 290}, {8, 8}, 216, 46},
 };
 const Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
@@ -242,10 +247,26 @@ const Control kControls[] = {
     {9, 1, Kind::Slider, "stats_blue", "Blue"},
     {9, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
+// The last tab, for saving and sharing, has buttons in place of settings.
+constexpr int kSetups = 10;
+struct Button { int x, y, w; const char *command, *text; };
+const Button kButtons[] = {
+    {20, 66, 100, "OxetSave", "Save"}, {128, 66, 100, "OxetLoad", "Load"}, {20, 98, 208, "OxetFolder", "Open the folder"},
+    {290, 32, 208, "OxetShare", "Copy my code"}, {290, 64, 208, "OxetPaste", "Use the copied code"},
+    {290, 178, 208, "OxetUndo", "Bring them back"},
+};
+struct Words { int x, y, w, h; const char *text; };
+const Words kWords[] = {
+    {20, 8, 216, 20, "Name of your setup"},
+    {20, 128, 250, 66, "Save keeps everything in Oxet. To share a\nsetup, send its file from the folder. To use\na friend's, put the file in there."},
+    {290, 8, 216, 20, "Crosshair code"}, {290, 94, 230, 50, "A short code with only your crosshair,\nto send to a friend."},
+    {290, 154, 230, 20, "Your settings from before you loaded"},
+};
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
 // What exists while the window is open. All of it belongs to the menu, which deletes it with the window.
 Panel g_page, g_sections[kPages], g_examples[kPages], g_captions[kPages], g_controls[kCount], g_labels[kCount];
+Panel g_name, g_result;                                  // the field for the name of a setup, and the line that says what happened
 void **g_pageTable;                                      // the menu's own page functions
 // The same, with ours in a few places. The menu also looks at the entry just before the first, so that one comes along.
 struct Table { void *before, *slots[kPageSlots]; } g_outer, g_inner, g_example;
@@ -343,9 +364,52 @@ void Save() {
     Load();
 }
 
+// ---------- setups ----------
+void ListSetups(const char *name) {
+    if (!g_name) return;
+    Virtual(kClearItems, g_name);
+    for (const std::string &n : setups::Names()) Virtual<int>(kAddItem, g_name, n.c_str(), static_cast<Panel>(nullptr));
+    Virtual(kPutText, g_name, name);
+}
+void Press(const char *button) {
+    if (!g_name || !g_result) return;
+    char name[128] = "";
+    Virtual(kGetText, g_name, static_cast<char *>(name), static_cast<int>(sizeof name));
+    setups::Answer answer{};
+    const bool save = !strcmp(button, "OxetSave"), share = !strcmp(button, "OxetShare");
+    if (save || share) Save();   // what you see is what you save, also when you have not pressed Apply yet
+    if (save) answer = setups::Save(name);
+    else if (share) answer = setups::CopyCrosshair();
+    else if (!strcmp(button, "OxetLoad")) answer = setups::Load(name);
+    else if (!strcmp(button, "OxetPaste")) answer = setups::PasteCrosshair();
+    else if (!strcmp(button, "OxetUndo")) answer = setups::Undo();
+    else if (!strcmp(button, "OxetFolder")) answer = setups::OpenFolder();
+    else return;
+    if (!save && !share && answer.ok) Load();
+    if (save || !strcmp(button, "OxetFolder")) ListSetups(name);
+    Virtual(kSetText, g_result, answer.text.c_str());
+}
+void AddSetups(Panel page) {
+    for (const Words &w : kWords) if (const Panel p = Make(kLabel, 0xBC, page, "", w.text)) Call(kSetBounds, p, w.x, w.y, w.w, w.h);
+    for (const Button &b : kButtons) {
+        const Panel p = Make(kButton, 0x108, page, b.command, b.text);
+        if (!p) continue;
+        Call(kSetBounds, p, b.x, b.y, b.w, 24);
+        Virtual(kSetCommand, p, b.command);
+    }
+    g_name = Make(kChooser, 0x154, page, "OxetSetupName", 8, true);
+    if (g_name) { Call(kSetBounds, g_name, 20, 32, 208, 24); Virtual(kLongest, g_name, 32); }
+    g_result = Make(kLabel, 0xBC, page, "OxetSetupResult", "");
+    if (g_result) Call(kSetBounds, g_result, 20, 214, 500, 36);
+    ListSetups("");
+}
+
 // Standing in for the page's own functions. __fastcall with an unused second argument is how a plain function takes "this".
 void __fastcall OnReset(Panel, void *) { if (g_page) Load(); }
 void __fastcall OnApply(Panel, void *) { if (g_page) Save(); }
+void __fastcall OnCommand(Panel self, void *, const char *command) {
+    if (g_page && g_sections[kSetups] == self && command) Press(command);
+}
 void __fastcall OnMessage(Panel self, void *, Panel message, unsigned from) {
     const char *name = Virtual<const char *>(kMessageName, message);
     if (g_page && name && !_stricmp(name, "SliderMoved")) WriteLabels();
@@ -386,7 +450,7 @@ void LetGo() {
     preview::Forget();
     for (Panel &p : g_sections) if (p) { At<void **>(p, 0) = g_pageTable; p = nullptr; }
     for (int i = 0; i < kCount; i++) g_controls[i] = g_labels[i] = nullptr;
-    g_page = nullptr;
+    g_page = g_name = g_result = nullptr;
 }
 Panel __fastcall OnDelete(Panel self, void *, unsigned flags) {
     LetGo();
@@ -403,6 +467,7 @@ Panel MakePage(Panel parent, const char *name, Table &table) {
         g_outer.slots[kPageReset] = reinterpret_cast<void *>(OnReset);
         g_outer.slots[kPageApply] = reinterpret_cast<void *>(OnApply);
         g_inner.slots[kOnMessage] = reinterpret_cast<void *>(OnMessage);
+        g_inner.slots[kOnCommand] = reinterpret_cast<void *>(OnCommand);
         g_example.slots[kPaint] = reinterpret_cast<void *>(OnPaint);
     }
     At<void **>(page, 0) = table.slots;
@@ -410,22 +475,23 @@ Panel MakePage(Panel parent, const char *name, Table &table) {
 }
 
 void AddTab(Panel dialog) {
-    constexpr int kExtra = 64;
+    constexpr int kExtra = 116;
     int x, y, w, h;
     Call(kGetPos, dialog, &x, &y); Call(kGetSize, dialog, &w, &h);
-    Call(kSetBounds, dialog, x - kExtra / 2, y, w + kExtra, h);   // room for one more tab
+    Call(kSetBounds, dialog, x - kExtra / 2, y, w + kExtra, h);   // room for one more tab, and for all of Oxet's own
 
     g_page = MakePage(dialog, "OxetPage", g_outer);
     const Panel sheet = g_page ? Make(kSheet, 0xAC, g_page, "OxetSections") : nullptr;
     if (!sheet) return;
     At<int>(sheet, kTabWidth) = 44;   // the least a tab can be. The usual 64 leaves no room for all of them
-    Call(kSetBounds, sheet, 12, 10, w + kExtra - 40, h - 100);
+    Call(kSetBounds, sheet, 12, 10, w + kExtra - 28, h - 100);
     int screenWidth = 4, screenHeight = 3;
     if (const Panel surface = *reinterpret_cast<Panel *>(g_menu + kSurface)) Virtual(kScreenSize, surface, &screenWidth, &screenHeight);
     for (int s = 0; s < kPages; s++) {
         const Section &part = kSections[s];
         g_sections[s] = MakePage(sheet, part.name, g_inner);
         if (!g_sections[s]) continue;
+        if (s == kSetups) AddSetups(g_sections[s]);
         int down[2][8];   // for each group, because they take each other's place
         for (int i = 0; i < 16; i++) down[i / 8][i % 8] = part.top[i / 8];
         const int kWidth = part.width;

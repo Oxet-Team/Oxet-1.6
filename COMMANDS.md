@@ -20,6 +20,21 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
 
+### Save and share your setup
+
+| Command | What it does |
+|---|---|
+| `oxet_save` | Saves every Oxet setting under a name. For example `oxet_save awp`. If you already have that name, type it a second time to replace it |
+| `oxet_load` | Loads one: `oxet_load awp`. Without a name it lists what you have saved |
+| `oxet_undo` | Brings back your settings from before you loaded something. Type it again to go forward |
+| `crosshair_share` | Shows your crosshair as a short code and copies it |
+| `crosshair_load` | Uses the crosshair from a code: `crosshair_load OXET-...` |
+| `oxet_help` | Lists these, and the help command of every group |
+
+Each setup is one small text file in `cstrike\oxet`. To share one, send that file. To use a friend's, put it in that folder and load it by its name. The Setups part of the Oxet tab has a button that opens the folder.
+
+A setup or a code can only change Oxet's own settings. It never runs a command, every number stays inside its normal limits, and a broken one changes nothing and says so. You can try several setups in a row: `oxet_undo` still brings back your own. A setup has everything in Oxet, so what it does not mention goes back to normal. A crosshair code has only the normal crosshair, not the one in sniper scopes.
+
 ### Viewmodel position
 
 | Command | What it does | Range | Normal |
@@ -269,8 +284,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 
 | Command | What it will do |
 |---|---|
-| `crosshair_share` | Prints your crosshair as a short code to send to a friend |
-| `crosshair_load` | Loads a crosshair from a code |
 
 ### Viewmodel, later
 
@@ -299,9 +312,7 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 
 | Command | What it will do |
 |---|---|
-| `oxet_help` | Lists every group |
 | `oxet_look` | Switches everything between the original and the modern look |
-| `oxet_save`, `oxet_load` | Save all your settings under a name, and load them again |
 | `oxet_reset` | Puts everything in Oxet back to normal |
 
 The correct picture on widescreen monitors is planned too, but it will not need a command.

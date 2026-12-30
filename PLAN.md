@@ -20,6 +20,7 @@ The first plan was too much at once. We build one small group of console command
 | Extra | Chat: place, size, time, colors, the line you type in | Built. Not yet tried in play |
 | Extra | Buy menu: the game's own, a list for the number keys, a wheel or columns | Built. Not yet tried in play |
 | Extra | FPS and ping instead of net_graph, with loss and choke if you want them | Built. Not yet tried in play |
+| Extra | Saving, loading and sharing setups, and crosshair codes | Built. Not yet tried in play |
 | Extra | Smoke and flash colors, never thinner or shorter | Built. Not yet tried in play |
 | 4 | Chosen after step 3 | |
 

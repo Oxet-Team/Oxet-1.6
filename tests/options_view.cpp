@@ -3,6 +3,7 @@
 // It loads the game's real menu files (GameUI.dll, vgui2.dll, FileSystem_Stdio.dll) and stands in for the engine that draws them.
 // Pictures such as icons are left out, and nothing in the game's folder is changed.
 #include "sdk.h"
+#include "fake_clipboard.h"
 #include "FileSystem.h"
 #include "ivoicetweak.h"
 
@@ -10,6 +11,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <utility>
@@ -242,6 +245,7 @@ int main(int argc, char **argv) {
     *reinterpret_cast<void **>(g_menu + 0xC3C9C) = g_menu + 0xC3A68;
     *reinterpret_cast<void **>(g_menu + 0xC3C88) = &g_funcs;
     HMODULE oxet = LoadLibraryA((std::string(here) + "\\cl_dlls\\client.dll").c_str());
+    Check(fake::Install(oxet) == 6, "the test has its own clipboard");
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(GetProcAddress(oxet, "Initialize"))(&engine, CLDLL_INTERFACE_VERSION);
     reinterpret_cast<void (*)()>(GetProcAddress(oxet, "HUD_Init"))();
     puts("Oxet ready");
@@ -291,8 +295,8 @@ int main(int argc, char **argv) {
         const Panel p = find(old); Check(p && !Virtual<bool>(30, p), (std::string(old) + " is hidden").c_str());
     }
     Call(0x78860, sheet, tabs - 1);
-    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "chat", "buy", "effects", "stats"};
-    for (int i = 0; i < 10; i++) { Call(0x78860, sections, i); picture(names[i]); }
+    const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "chat", "buy", "effects", "stats", "setups"};
+    for (int i = 0; i < 11; i++) { Call(0x78860, sections, i); picture(names[i]); }
 
     const Panel apply = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + 0x11C);
     int shown = 0;
@@ -304,7 +308,7 @@ int main(int argc, char **argv) {
     press();
     for (auto &v : g_vars) if (v.second.flags & FCVAR_ARCHIVE) Check(v.second.value == before[v.first], (v.first + " keeps its value when nothing was changed").c_str());
     Check(!Virtual<bool>(48, apply), "Apply is grey at first");
-    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "chat", "buy", "effects", "stats"};
+    const char *const kNames[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "chat", "buy", "effects", "stats", "setups"};
     // The examples follow what you choose, before Apply.
     const auto slide = [&](const char *name, float to) { Virtual(134, find(name), static_cast<int>(to * 100), true); };
     const auto pick = [&](const char *name, int item) { Virtual(207, find(name), *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(find(name)) + 0x154) + 0x204 * item + 0x200)); };
@@ -368,6 +372,25 @@ int main(int argc, char **argv) {
     Virtual(173, find("stats_loss"), true); Virtual(173, find("stats_choke"), true); frame(); const auto row = example("example_stats_all"); pick("stats_stacked", 1); slide("stats_x", 0); slide("stats_background", 130); slide("stats_scale", 1.5f); slide("stats_blue", 90); Check(example("example_stats_stacked") != row, "and where and how");
     for (const char *n : {"stats_fps", "stats_ping", "stats_loss", "stats_choke"}) Virtual(173, find(n), false);
     pick("stats_stacked", 0); slide("stats_x", 50); slide("stats_background", 0); slide("stats_scale", 1); slide("stats_blue", 255);
+    // Saving, loading and sharing. The files go next to the test, not in the game.
+    Call(0x78860, sections, 10);
+    {
+        const std::filesystem::path folder = std::filesystem::path(here) / "oxet"; std::filesystem::remove_all(folder);
+        const auto click = [&](const char *name) { Virtual(182, find(name)); frame(); char said[300] = ""; Virtual(137, find("OxetSetupResult"), said, 300); return std::string(said); };
+        const auto type = [&](const char *name) { Virtual(134, find("OxetSetupName"), name); };
+        const auto typed_ = [&] { char t[100] = ""; Virtual(137, find("OxetSetupName"), t, 100); return std::string(t); };
+        picture("setups_empty"); Check(click("OxetSave") == "Type a name first.", "Save needs a name"); Check(click("OxetUndo") == "There is nothing to bring back yet.", "nothing to bring back at first");
+        slide("crosshair_size", 33); pick("crosshair_style", 1); type("my setup"); Check(click("OxetSave") == "Saved as my setup." && std::filesystem::exists(folder / "my setup.txt"), "Save makes a file"); Check(g_vars["crosshair_size"].value == 33, "with what you see, also before Apply");
+        Check(click("OxetSave").find("Save once more") != std::string::npos && click("OxetSave") == "Saved as my setup.", "it asks before it replaces one"); type("second one"); click("OxetSave"); picture("setups_saved");
+        const Panel names_ = find("OxetSetupName"), menu_ = Virtual<Panel>(213, names_); Virtual(217, names_); frame(); Check(Virtual<bool>(30, menu_) && Virtual<int>(197, names_) == 2, "the list opens with both names in it"); Virtual(215, names_); frame();
+        type(""); Virtual(207, names_, 0); frame(); Check(typed_() == "my setup" || typed_() == "second one", "choosing one fills in its name");
+        slide("crosshair_size", 70); press(); Check(g_vars["crosshair_size"].value == 70, "changed after that"); type("my setup"); Check(click("OxetLoad") == "Loaded my setup." && g_vars["crosshair_size"].value == 33 && Virtual<int>(135, find("crosshair_size")) == 3300, "Load brings it back, and the sliders show it");
+        Check(click("OxetUndo") == "Your previous settings are back." && g_vars["crosshair_size"].value == 70 && Virtual<int>(135, find("crosshair_size")) == 7000, "and that can be undone");
+        const std::string shared = click("OxetShare"); picture("setups_code"); Check(shared.starts_with("OXET-") && shared.starts_with(fake::g_copied) && !fake::g_copied.empty(), "Copy my code copies it"); slide("crosshair_size", 5); press();
+        Check(click("OxetPaste") == "You now use that crosshair." && g_vars["crosshair_size"].value == 70, "and it works when it comes back"); fake::g_copied = "hello"; Check(click("OxetPaste") == "You have not copied a crosshair code.", "something else on the clipboard changes nothing");
+        { std::ofstream(folder / "from a friend.txt") << "exec evil.cfg"; } click("OxetFolder"); Check(fake::g_opened.ends_with("\\oxet"), "the button opens the folder"); type("from a friend"); Check(click("OxetLoad").find("was not loaded") != std::string::npos, "a file that is something else is refused"); picture("setups_refused"); Check(typed_() == "from a friend", "the name stays");
+        for (auto &v : g_vars) v.second.value = before[v.first]; Virtual(158, page); frame(); std::filesystem::remove_all(folder);
+    }
     // The time to draw one, without the time this program needs for the rest of the window.
     for (int part = 1; part < 10; part++) {
         Call(0x78860, sections, part);
@@ -393,7 +416,7 @@ int main(int argc, char **argv) {
     frame();
     Check(Virtual<bool>(48, apply), "a change wakes up Apply");
     Check(g_vars["viewmodel_fov"].value == 90, "nothing changes before Apply");
-    for (int i = 0; i < 10; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
+    for (int i = 0; i < 11; i++) { Call(0x78860, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
     press();
     for (auto &w : want) {
         const float v = g_vars[w.first].value;

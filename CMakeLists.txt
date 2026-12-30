@@ -20,8 +20,8 @@ target_include_directories(sdk INTERFACE src)
 target_compile_definitions(sdk INTERFACE _CRT_SECURE_NO_WARNINGS)
 target_compile_options(sdk INTERFACE /W4 /external:W0 /utf-8 /permissive-)
 
-add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/scope.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/hud.cpp src/hud_look.cpp src/killfeed.cpp src/buymenu.cpp src/chat.cpp src/letters.cpp src/stats.cpp src/effects.cpp src/options_tab.cpp src/preview.cpp src/client.def)
-target_link_libraries(client PRIVATE sdk user32 gdi32)
+add_library(client MODULE src/main.cpp src/original.cpp src/viewmodel.cpp src/raytracing.cpp src/rt_map.cpp src/body.cpp src/crosshair.cpp src/scope.cpp src/gl_2d.cpp src/radar.cpp src/radar_map.cpp src/hud.cpp src/hud_look.cpp src/killfeed.cpp src/buymenu.cpp src/chat.cpp src/letters.cpp src/stats.cpp src/effects.cpp src/setups.cpp src/options_tab.cpp src/preview.cpp src/client.def)
+target_link_libraries(client PRIVATE sdk user32 gdi32 shell32)
 
 # A pretend game: a stand-in for Valve's file plus a program that calls Oxet the way the engine does.
 enable_testing()

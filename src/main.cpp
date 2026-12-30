@@ -11,10 +11,11 @@
 #include "radar.h"
 #include "raytracing.h"
 #include "scope.h"
+#include "setups.h"
 #include "stats.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.15.0"
+#define OXET_VERSION "0.16.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -37,6 +38,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     buymenu::SetEngine(engine);
     stats::SetEngine(engine);
     effects::SetEngine(engine);
+    setups::SetEngine(engine);
     options_tab::SetEngine(engine);
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
     radar::WrapEngine(list);
@@ -66,8 +68,9 @@ extern "C" void Oxet_HUD_Init() {
     buymenu::Register();
     stats::Register();
     effects::Register();
+    setups::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, chat_help, buymenu_help, stats_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type oxet_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
