@@ -74,6 +74,7 @@ const Section kSections[] = {
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
     {"Killfeed", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Killfeed, 326, 12, 196, 196},
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
+    {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
 };
 const Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
@@ -199,6 +200,20 @@ const Control kControls[] = {
     {6, 1, Kind::Slider, "flash_red", "Flash red"},
     {6, 1, Kind::Slider, "flash_green", "Flash green"},
     {6, 1, Kind::Slider, "flash_blue", "Flash blue"},
+
+    {7, 0, Kind::Check, "stats_fps", "Show FPS"},
+    {7, 0, Kind::Check, "stats_ping", "Show ping"},
+    {7, 0, Kind::Check, "stats_loss", "Show packet loss"},
+    {7, 0, Kind::Check, "stats_choke", "Show choke"},
+    {7, 0, Kind::List, "stats_stacked", "Shown", 0, {"In one row", "Below each other"}},
+    {7, 0, Kind::Slider, "stats_x", "Place, left to right"},
+    {7, 0, Kind::Slider, "stats_y", "Place, top to bottom"},
+    {7, 1, Kind::Slider, "stats_scale", "Size", 1},
+    {7, 1, Kind::Slider, "stats_background", "Background"},
+    {7, 1, Kind::Slider, "stats_red", "Red"},
+    {7, 1, Kind::Slider, "stats_green", "Green"},
+    {7, 1, Kind::Slider, "stats_blue", "Blue"},
+    {7, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
 constexpr int kCount = sizeof kControls / sizeof *kControls, kPages = sizeof kSections / sizeof *kSections;
 
@@ -258,6 +273,7 @@ void WriteCaptions() {
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
         if (s == 6) text = "Only the color changes, not how\nthick or how long.";
+        if (s == 7) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
         Virtual(kSetText, g_captions[s], text);
     }
 }

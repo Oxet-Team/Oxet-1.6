@@ -3,7 +3,10 @@
 // It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
 #include "hud.h"
 #include "killfeed.h"
+#include "letters.h"
 #include "scope.h"
+#include "stats.h"
+#include "net_api.h"
 #include "effects.h"
 #include "gl_2d.h"
 #include "setting.h"
@@ -90,9 +93,9 @@ struct Said { std::string text; int x, y, r, g, b; bool operator==(const Said &)
 std::vector<Said> g_said;
 float g_textInk[3] = {1, 1, 1};
 int TextTall() { return H < 600 ? 12 : H < 768 ? 13 : H < 1024 ? 14 : H < 1200 ? 20 : 24; }
-void TextSize(const char *t, int *w, int *h) { *w = killfeed::Write(t, TextTall()).width - 2; *h = TextTall() + 1; }
+void TextSize(const char *t, int *w, int *h) { *w = letters::Write(t, TextTall()).width - 2; *h = TextTall() + 1; }
 int SayText(int x, int y, char *t) {
-    const killfeed::Words words = killfeed::Write(t, TextTall());
+    const letters::Words words = letters::Write(t, TextTall());
     g_said.push_back({t, x, y, int(lroundf(g_textInk[0] * 255)), int(lroundf(g_textInk[1] * 255)), int(lroundf(g_textInk[2] * 255))});
     for (int pass = 1; pass >= 0; pass--) {
         if (pass) glColor3f(0, 0, 0); else glColor3fv(g_textInk);
@@ -232,7 +235,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -265,7 +268,7 @@ int main(int argc, char **argv) {
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
         g_drawn = g_lines = g_letters = 0; g_said.clear(); g_rects.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw();
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); stats::AfterRedraw();
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -443,7 +446,7 @@ int main(int argc, char **argv) {
     LARGE_INTEGER f, a, b; QueryPerformanceFrequency(&f); redraw(); glFinish(); QueryPerformanceCounter(&a);
     for (int i = 0; i < 300; i++) { hud::BeforeRedraw(); windows = &quietTable; reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); windows = nullptr; hud::AfterRedraw(); }
     glFinish(); QueryPerformanceCounter(&b);
-    const double ours = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 300;
+    const double cost = (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 300;
     console.clear(); g_commands.at("hud_help")(); puts(console.c_str());
     g_commands.at("hud_reset")(); redraw(); Check(Var("hud_style")->value == 0 && g_lines == 1 && g_letters == 1, "hud_reset gives back the game's own");
     // The scope of a sniper rifle.
@@ -496,6 +499,69 @@ int main(int argc, char **argv) {
         g_commands.at("scope_reset")(); Check(Var("scope_green")->value == 0 && Var("scope_gap_y")->value == 10, "scope_reset"); card(false); Send("CurWeapon", {1, 28, 30}); redraw();
     }
 
-    printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, ours);
+    // FPS and ping. First counting, with a clock of our own.
+    {
+        using namespace stats;
+        const auto run = [](Meter &m, double from, double to, double fps, Meter::Now now) { int fresh = 0; for (int i = 0; from + i / fps < to; i++) fresh += m.Frame(from + i / fps, [&] { return now; }); return fresh; };
+        Meter m; Check(run(m, 5, 5.4, 100, {true, .05f, 100, 0, 0}) == 0 && m.reading.number[kFps] == -1, "nothing is shown before it is known");
+        const int fresh = run(m, 5.4, 9, 100, {true, .05f, 100, 2, 7}); Check(m.reading.number[kFps] >= 99 && m.reading.number[kFps] <= 101 && fresh >= 6 && fresh <= 8, "100 frames a second is 100 FPS, twice a second a new number, " + std::to_string(m.reading.number[kFps]) + " " + std::to_string(fresh));
+        Check(m.reading.number[kPing] >= 39 && m.reading.number[kPing] <= 40 && m.reading.number[kLoss] == 2 && m.reading.number[kChoke] == 7, "ping without the time between two updates, like net_graph, " + std::to_string(m.reading.number[kPing]));
+        run(m, 9, 12, 100, {true, .004f, 20, 0, -1}); Check(m.reading.number[kPing] == 0 && m.reading.number[kChoke] == -1, "ping is never below 0");
+        Check(!m.Frame(40, [] { return Meter::Now{}; }) && m.reading.number[kFps] == -1, "loading a map is not a low FPS");
+        run(m, 40.004, 42, 250, {false, 0, 0, 0, 0}); Check(m.reading.number[kFps] >= 248 && m.reading.number[kFps] <= 252 && m.reading.number[kPing] == -1, "without a server there is no ping");
+
+        // The engine itself, both the one with OpenGL and the one without. It is only mapped, none of it runs except the one function that answers.
+        for (const char *name : {"\\hw.dll", "\\sw.dll"}) {
+            auto *file = reinterpret_cast<BYTE *>(LoadLibraryExA((g_game + name).c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES)); Check(file != nullptr, std::string("maps ") + name); if (!file) continue;
+            const Choke c = FindChoke(reinterpret_cast<HMODULE>(file)); Check(c.mask && *c.mask == 63 && c.Percent() == 0, std::string("choke is found in ") + name); if (!c.mask) continue;
+            // Let the engine's own function mark an update as choked, and see that Oxet notices. Its two other numbers: which update, and how many are kept.
+            BYTE *code = nullptr; for (BYTE *p = file + 0x1000; p < file + 0x110000 && !code; p++) if (*p == 0xA1 && *reinterpret_cast<const int **>(p + 1) == c.mask && p[41] == 0xC3 && p[30] == 0xC7 && p[31] == 4) code = p;
+            Check(code != nullptr, "and its function"); if (!code) continue;
+            int *update = *reinterpret_cast<int **>(code + 7); for (int i = 0; i < 16; i++) { *update = 1000 + i; reinterpret_cast<void (*)()>(code)(); }
+            Check(c.Percent() == 25, "16 of 64 choked updates are 25%, " + std::to_string(c.Percent()));
+            DWORD old; VirtualProtect(code + 20, 1, PAGE_EXECUTE_READWRITE, &old); code[20] ^= 1; Check(!FindChoke(reinterpret_cast<HMODULE>(file)).mask, "one different byte, and it is left alone"); code[20] ^= 1;
+            if (!strcmp(name, "\\hw.dll")) {
+                const auto at = [&](DWORD a) { return file + a - 0x1D00000; };
+                *reinterpret_cast<int *>(at(0x2D59AE0)) = 5; *reinterpret_cast<double *>(at(0x1E6C9D0)) = .035; *reinterpret_cast<float *>(at(0x2D5DE10)) = 3;
+                net_status_t s{}; reinterpret_cast<void (*)(net_status_t *)>(at(0x1D64940))(&s); Check(s.connected && s.latency == .035 && s.packet_loss == 3, "the engine answers with ping and loss");
+            }
+        }
+        Check(!FindChoke(nullptr).mask && !FindChoke(GetModuleHandleA(nullptr)).mask, "in any other file nothing is found");
+
+        // Drawing.
+        static net_api_s net{}; net.Status = [](net_status_s *s) { *s = {}; s->connected = 1; s->latency = .045; s->packet_loss = 0; }; engine.pNetAPI = &net; Var("cl_updaterate")->value = 100;
+        const auto normal_ = [&] { for (const char *n : stats::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto area = [&](const Pixels &x, const Pixels &y) {
+            std::array<int, 4> r{W, H, 0, 0};
+            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
+            return r;
+        };
+        const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
+        const auto settle = [&] { for (int i = 0; i < 70; i++) { still(); Sleep(10); } return still(); };
+        normal_(); g_now += 30; redraw(); const Pixels none = settle(); Check(none == still(), "off, nothing is drawn");
+        set("stats_warn", 0); set("stats_fps", 1); set("stats_ping", 1); const Pixels both = settle(); save("stats", both); const auto top = area(none, both); show("FPS and ping", top);
+        Check(top[1] >= 0 && top[3] < H / 12 && abs(top[0] + top[2] - W) < W / 20, "at the top in the middle"); Check(glGetError() == 0, "no drawing errors");
+        glGetIntegerv(GL_MATRIX_MODE, &mode); Check(mode == GL_MODELVIEW && !glIsEnabled(GL_BLEND) && !glIsEnabled(GL_TEXTURE_2D), "the game's drawing state is put back");
+        set("stats_loss", 1); set("stats_choke", 1); set("stats_background", 120); set("stats_stacked", 1); set("stats_x", 100); set("stats_y", 50); const Pixels four = settle(); save("stats_stacked", four); const auto side = area(none, four); show("all four, stacked", side);
+        Check(side[2] <= W && side[2] > W - 40 && side[1] > H / 4 && side[3] < H * 3 / 4, "on the right, half way down");
+        set("stats_scale", 2); set("stats_x", 0); set("stats_y", 100); const Pixels big = settle(); save("stats_big", big); const auto low = area(none, big); show("bigger", low); Check(low[0] >= 0 && low[0] < 40 && low[3] <= H && low[3] - low[1] > 1.7f * (side[3] - side[1]), "bigger, in the lower left corner, and still on the screen");
+        stats::SetSpectating(true); const auto over = area(none, still()); Check(over[3] <= H - 50, "spectating, it stays clear of the bar"); set("stats_y", 0); Check(area(none, still())[1] >= 42, "and of the one at the top"); stats::SetSpectating(false);
+        Var("hud_draw")->value = 0; for (const char *n : {"stats_fps", "stats_ping", "stats_loss", "stats_choke"}) set(n, 0); const Pixels bare = still(); for (const char *n : {"stats_fps", "stats_ping"}) set(n, 1); Check(bare == still(), "hud_draw 0 hides it too"); Var("hud_draw")->value = 1;
+
+        // Where everything goes.
+        const auto look = [] { return stats::ReadLook([](const char *n) { return Setting::Find(n)->Get(); }); };
+        const auto text = [](const Layout &l) { std::string t; for (const Bit &b : l.bits) t += b.text; return t; };
+        normal_(); Check(Arrange(look(), {}, 1920, 1080).bits.empty(), "off, there is nothing to show"); for (int i = 0; i < 4; i++) set(stats::SettingNames()[i], 1);
+        const Layout a_ = Arrange(look(), {{60, 5, 0, 0}}, 1920, 1080), b_ = Arrange(look(), {{240, 125, 10, 100}}, 1920, 1080), c_ = Arrange(look(), {}, 1920, 1080);
+        Check(text(a_) == "60FPS5ms0% loss0% choke" && text(c_) == "-FPS-ms-loss-choke", "numbers, and a line for what is not known: " + text(a_) + " " + text(c_)); Check(a_.w == b_.w && a_.x == b_.x && a_.bits.back().x == b_.bits.back().x, "longer numbers move nothing");
+        const auto ink = [&](stats::Reading r, size_t bit) { const Colour c = Arrange(look(), r, 1920, 1080).bits[bit].colour; return c.g > 200 && c.b > 200 ? 'w' : c.g > 200 ? 'y' : 'r'; };
+        Check(ink({{60, 79, 0, 4}}, 0) == 'w' && ink({{59, 0, 0, 0}}, 0) == 'y' && ink({{29, 0, 0, 0}}, 0) == 'r', "low FPS turns yellow, then red");
+        const auto last = [&](stats::Reading r) { return ink(r, Arrange(look(), r, 1920, 1080).bits.size() - 1); }; Check(last({{99, 9, 0, 4}}) == 'w' && last({{99, 9, 0, 5}}) == 'y' && last({{99, 9, 0, 20}}) == 'r', "high choke too"); set("stats_warn", 0); Check(last({{99, 9, 0, 99}}) == 'w', "unless you turn that off");
+        for (const float w : {640.f, 1024.f, 2560.f}) for (const float s : {.5f, 1.f, 3.f}) for (const float p : {0.f, 100.f}) for (const float under : {0.f, 1.f}) { set("stats_scale", s); set("stats_x", p); set("stats_y", p); set("stats_stacked", under); const Layout l = Arrange(look(), {{999, 999, 100, 100}}, w, w * .75f); if (s < 3 || under) Check(l.x >= 0 && l.y >= 0 && l.x + l.w <= w && l.y + l.h <= w * .75f, "it always fits on the screen"); }
+        g_typed = {"stats_color", "1", "2", "3"}; g_commands.at("stats_color")(); Check(Var("stats_green")->value == 2, "stats_color sets all three"); g_commands.at("stats_reset")(); Check(Var("stats_green")->value == 255 && !Var("stats_fps")->value, "stats_reset turns it off");
+        set("stats_fps", 1); set("stats_ping", 1); set("stats_loss", 1); set("stats_choke", 1); settle(); QueryPerformanceCounter(&a); for (int i = 0; i < 2000; i++) stats::AfterRedraw(); glFinish(); QueryPerformanceCounter(&b); printf("FPS and ping: %.4f ms per frame\n", (b.QuadPart - a.QuadPart) * 1000. / f.QuadPart / 2000); g_commands.at("stats_reset")();
+    }
+
+    printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, cost);
     fflush(stdout); TerminateProcess(GetCurrentProcess(), g_failed != 0);
 }

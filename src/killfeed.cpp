@@ -1,11 +1,11 @@
 #include "killfeed.h"
 #include "gl_2d.h"
 #include "hud.h"
+#include "letters.h"
 #include "setting.h"
 
 #include <algorithm>
 #include <cmath>
-#include <map>
 #include <optional>
 #include <utility>
 #undef clamp   // the SDK has a macro with this name
@@ -130,23 +130,7 @@ int HookMessage(char *name, pfnUserMsgHook hook) {
 }
 
 // ---------- drawing ----------
-struct Written { GLuint texture; int width, height; };
-std::map<std::pair<std::string, int>, Written> g_written;   // names that are ready to draw, by their size
-HGLRC g_context;
 SCREENINFO g_screen;
-
-const Written &Ready(const std::string &text, int tall) {
-    const auto [at, made] = g_written.try_emplace({text, tall});
-    Written &w = at->second;
-    if (!made) return w;
-    const Words words = Write(text, tall);
-    w.width = words.width; w.height = words.height;
-    gl.glGenTextures(1, &w.texture);
-    gl2d::SmoothTexture(w.texture);
-    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_INTENSITY8, w.width, w.height, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, words.ink.data());
-    return w;
-}
 
 Colour Tint(const Piece &p) {
     const auto was = [&](int which) { return p.r == static_cast<int>(colours[which][0].Normal()) && p.g == static_cast<int>(colours[which][1].Normal()) && p.b == static_cast<int>(colours[which][2].Normal()); };
@@ -162,9 +146,8 @@ void Draw(float width, float height) {
     const auto drawn = [](const Piece &p) { return !p.text.empty(); };
     if (resized) {   // making a picture of a name must not disturb the game's drawing
         const gl2d::Screen quiet(g_screen.iWidth, g_screen.iHeight);
-        if (context != g_context) { g_context = context; g_written.clear(); }   // a new one has none of our names in it
-        if (g_written.size() > 64) { for (const auto &w : g_written) gl.glDeleteTextures(1, &w.second.texture); g_written.clear(); }
-        for (const auto &line : g_lines) for (const Piece &p : line) if (drawn(p)) Ready(p.text, tall(p));
+        letters::Prepare(context);
+        for (const auto &line : g_lines) for (const Piece &p : line) if (drawn(p)) letters::Ready(p.text, tall(p));
     }
 
     if (g_lines.size() > 1) g_step = static_cast<float>(g_lines[1][0].y - g_lines[0][0].y);
@@ -179,7 +162,7 @@ void Draw(float width, float height) {
             end = p.x + p.w;
             p.x = static_cast<int>(lroundf(to.wide + gap * scale));
             p.y = static_cast<int>(lroundf((p.y - top) * scale));
-            to.wide = p.x + (resized && drawn(p) ? Ready(p.text, tall(p)).width : p.w * scale);
+            to.wide = p.x + (resized && drawn(p) ? letters::Ready(p.text, tall(p)).width : p.w * scale);
             to.tall = std::max(to.tall, p.y + p.h * scale);
         }
         home.side = std::min(home.side, std::max(0.f, width - end));
@@ -206,16 +189,7 @@ void Draw(float width, float height) {
         const gl2d::Screen drawing(g_screen.iWidth, g_screen.iHeight);
         gl.glEnable(GL_TEXTURE_2D);
         each(true, [&](const Piece &p, int x, int y, Colour c) {
-            const Written &w = Ready(p.text, tall(p));
-            gl.glBindTexture(GL_TEXTURE_2D, w.texture);
-            gl.glBegin(GL_QUADS);
-            for (const float away : {std::max(1.f, roundf(scale)), 0.f}) {   // the shadow first
-                const float x0 = x + away, y0 = y + away, x1 = x0 + w.width, y1 = y0 + w.height;
-                if (away > 0) gl.glColor4f(0, 0, 0, 1); else gl.glColor4f(c.r / 255, c.g / 255, c.b / 255, 1);
-                gl.glTexCoord2f(0, 0); gl.glVertex2f(x0, y0); gl.glTexCoord2f(1, 0); gl.glVertex2f(x1, y0);
-                gl.glTexCoord2f(1, 1); gl.glVertex2f(x1, y1); gl.glTexCoord2f(0, 1); gl.glVertex2f(x0, y1);
-            }
-            gl.glEnd();
+            letters::Draw(letters::Ready(p.text, tall(p)), static_cast<float>(x), static_cast<float>(y), std::max(1.f, roundf(scale)), c);
         });
     }
     if (g_picture.sprite) g_engine->pfnSPR_Set(g_picture.sprite, g_picture.r, g_picture.g, g_picture.b);
@@ -232,34 +206,6 @@ void ResetSettings() {
     g_engine->pfnConsolePrint("Killfeed back to the game's own.\n");
 }
 template <int C> void ColourOne() { SetColour(g_engine, g_engine->Cmd_Argv(0), colours[C][0], colours[C][1], colours[C][2]); }
-}
-
-Words killfeed::Write(const std::string &text, int tall) {
-    Words out;
-    std::wstring wide(text.size() + 1, L'\0');
-    wide.resize(MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), wide.data(), static_cast<int>(wide.size())));
-    const HDC dc = CreateCompatibleDC(nullptr);
-    const HFONT font = CreateFontW(tall, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, VARIABLE_PITCH | FF_SWISS, L"Verdana");
-    const HGDIOBJ oldFont = SelectObject(dc, font);
-    SIZE is{};
-    GetTextExtentPoint32W(dc, wide.c_str(), static_cast<int>(wide.size()), &is);
-    out.width = std::clamp<int>(is.cx + 2, 1, 2048); out.height = std::clamp<int>(is.cy, 1, 256);
-    out.ink.assign(static_cast<size_t>(out.width) * out.height, 0);
-    BITMAPINFO info{{sizeof(BITMAPINFOHEADER), out.width, -out.height, 1, 32}};
-    DWORD *ink = nullptr;
-    const HBITMAP picture = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void **>(&ink), nullptr, 0);
-    if (picture && ink) {
-        const HGDIOBJ oldPicture = SelectObject(dc, picture);
-        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, RGB(255, 255, 255));
-        TextOutW(dc, 0, 0, wide.c_str(), static_cast<int>(wide.size()));
-        GdiFlush();
-        for (size_t i = 0; i < out.ink.size(); i++) out.ink[i] = static_cast<uint8_t>(ink[i] >> 8);
-        SelectObject(dc, oldPicture);
-    }
-    if (picture) DeleteObject(picture);
-    SelectObject(dc, oldFont);
-    DeleteObject(font); DeleteDC(dc);
-    return out;
 }
 
 void killfeed::Place(const Look &look, const Home &home, float width, float height, float scale, std::vector<Line> &lines) {

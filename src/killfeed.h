@@ -3,9 +3,7 @@
 #include "hud_look.h"
 #include "sdk.h"
 
-#include <cstdint>
 #include <functional>
-#include <string>
 #include <vector>
 
 namespace killfeed {
@@ -33,7 +31,4 @@ struct Line { float wide, tall; bool mine; float x = 0, y = 0; };
 void Place(const Look &look, const Home &home, float width, float height, float scale, std::vector<Line> &lines);   // fills in x and y
 using Fill = std::function<void(int x, int y, int w, int h, int r, int g, int b, int a)>;
 void Plates(const Look &look, const Home &home, const std::vector<Line> &lines, float scale, const Fill &fill);   // what goes behind the lines
-
-struct Words { int width = 0, height = 0; std::vector<uint8_t> ink; };   // how solid each pixel is
-Words Write(const std::string &text, int tall);   // in the letters the game uses for names
 }

@@ -57,6 +57,8 @@ EXPORT void DrawRadar(int load) {
 }
 EXPORT int g_triangles = 0;
 EXPORT void HUD_DrawNormalTriangles() { g_triangles++; }
+EXPORT int g_copied = 0;
+EXPORT void HUD_TxferLocalOverrides(entity_state_s *state, const clientdata_s *client) { g_copied += state != nullptr && client != nullptr; }
 EXPORT int g_third = 42;
 EXPORT int CL_IsThirdPerson() { return g_third; }
 EXPORT int g_created = 0;

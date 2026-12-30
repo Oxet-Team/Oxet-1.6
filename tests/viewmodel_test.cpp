@@ -265,6 +265,14 @@ int main() {
     int listed = 0; for (auto &v : g_vars) if (v.first.starts_with("killfeed_")) { listed++; Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "killfeed_help lists every setting, and it is saved"); }
     set("killfeed_x", 3); g_commands.at("killfeed_reset")(); Check(listed == 18 && g_vars["killfeed_x"].value == 100 && !g_clash, "killfeed_reset puts everything back, and no name clashes");
 
+    // FPS and ping: hud_view checks how it looks and what it reads.
+    g_console.clear(); g_commands.at("stats_help")();
+    listed = 0; for (auto &v : g_vars) if (v.first.starts_with("stats_")) { listed++; Check(g_console.find(v.first) != std::string::npos && v.second.flags & FCVAR_ARCHIVE, "stats_help lists every setting, and it is saved"); }
+    for (const char *n : {"stats_fps", "stats_ping", "stats_loss", "stats_choke"}) Check(g_vars[n].value == 0, "it is off until you turn it on");
+    set("stats_fps", 1); set("stats_choke", 1); redraw(1, 0); redraw(1, 0); g_commands.at("stats_reset")(); Check(listed == 13 && g_vars["stats_fps"].value == 0 && !g_clash, "without the engine's network functions nothing breaks, and stats_reset turns it off");
+    { entity_state_s copied{}; clientdata_s client{}; reinterpret_cast<void (*)(entity_state_s *, const clientdata_s *)>(GetProcAddress(oxet, "HUD_TxferLocalOverrides"))(&copied, &client);
+      Check(*reinterpret_cast<int *>(GetProcAddress(orig, "g_copied")) == 1 && f.pTxferLocalOverrides != nullptr, "the original still gets what the server says about you"); }
+
     g_console.clear(); g_commands.at("effects_help")();
     for (const char *name : {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"}) Check(g_console.find(name) != std::string::npos && g_vars[name].flags & FCVAR_ARCHIVE, "effects_help lists every setting, and it is saved");
 

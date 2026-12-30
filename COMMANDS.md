@@ -166,6 +166,30 @@ Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same momen
 
 It shows the same deaths as the game's own, at most four at a time. With everything at its normal value the game draws it itself. Killing a teammate keeps its green weapon, so you can still tell. `killfeed_time` takes the place of the game's `hud_deathnotice_time`; at 6 the game's own setting counts. A different size needs the game's OpenGL mode.
 
+### FPS and ping
+
+A small display to use instead of `net_graph`. It is off until you turn something on.
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `stats_fps` | Shows your frames per second | 0 or 1 | 0 |
+| `stats_ping` | Shows your ping, worked out the same way as in `net_graph` | 0 or 1 | 0 |
+| `stats_loss` | Shows how many updates from the server got lost, in percent | 0 or 1 | 0 |
+| `stats_choke` | Shows how many updates the server held back, in percent | 0 or 1 | 0 |
+| `stats_stacked` | 0 is one row, 1 is below each other | 0 or 1 | 0 |
+| `stats_x`, `stats_y` | Place. 0 is left or top, 100 is right or bottom | 0 to 100 | 50 and 0 |
+| `stats_scale` | Size | 0.5 to 3 | 1 |
+| `stats_background` | Dark plate behind it, 0 is none | 0 to 255 | 0 |
+| `stats_warn` | Turns a bad number yellow or red | 0 or 1 | 1 |
+| `stats_red`, `stats_green`, `stats_blue` | Color | 0 to 255 | 255 |
+| `stats_color` | All three at once, for example `stats_color 0 255 255` | | |
+| `stats_help` | Lists these with their current values | | |
+| `stats_reset` | Turns it off and puts everything back to normal | | |
+
+A number turns yellow, then red: FPS below 60 and 30, ping from 80 and 150, loss from 1% and 5%, choke from 5% and 20%. The numbers change twice a second. A line (-) means the number is not known yet.
+
+`hud_draw 0` hides it too. `net_graph` still works, so set `net_graph 0` if you do not want both.
+
 ### Smoke and flash colours
 
 | Command | What it does | Range | Normal |

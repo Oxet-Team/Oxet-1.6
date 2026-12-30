@@ -23,5 +23,6 @@ extern StudioInterfaceFn StudioInterface;
 extern HudInitFn DrawNormalTriangles;
 extern HudInitFn CreateEntities;
 extern HudInitFn HudShutdown;
+extern void (*TxferLocalOverrides)(entity_state_s *, const clientdata_s *);
 extern int (*IsThirdPerson)();
 }

@@ -2,11 +2,11 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.12.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.13.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
-Open Options and choose the **Oxet** tab. It has seven parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar, HUD, Killfeed and Effects (smoke and flash colors). All except Video have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+Open Options and choose the **Oxet** tab. It has eight parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar, HUD, Killfeed, Effects (smoke and flash colors) and FPS (with ping, packet loss and choke). All except Video have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
 
 The same settings are console commands:
 
@@ -18,6 +18,7 @@ The same settings are console commands:
 | Map radar | `radar_style 1`, then `radar_help` |
 | Your own HUD | `hud_help`. `hud_style 1` for Oxet's numbers |
 | Killfeed | `killfeed_help`. `killfeed_me 1` for a box around your own kills |
+| FPS and ping, instead of `net_graph` | `stats_fps 1` and `stats_ping 1`, then `stats_help` |
 | Smoke and flash colors | `effects_help` |
 | Your own body in first person | `firstperson_body 1`, then look down |
 | Ray tracing | `rt 1`, then `rt_help` |
@@ -33,6 +34,7 @@ The same settings are console commands:
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
 - **Your own HUD:** the game draws health, armor, ammo, money and the timer as small number pictures. Oxet reads the numbers off those pictures as they are drawn, leaves them out, and draws its own. So it knows nothing the game would not show, and what the game hides stays hidden. If you change the game's own numbers instead, Oxet holds back the parts you changed and has the engine draw the same pictures again in their new place, size and color.
 - **Killfeed:** if you change it, Oxet catches the names and weapons the game draws there and draws them again in their new place, size and color. It knows which kills are yours from the same message the server sends to every player.
+- **FPS and ping:** Oxet counts the frames itself and asks the engine for ping and packet loss. The engine keeps choke to itself, so Oxet looks up where it is stored and only reads it. If that place does not look exactly as expected, choke shows a line and the rest still works.
 - **Smoke and flash colors:** Oxet notices when the game sets off a smoke grenade. It colors the thin stream there, and the puffs of the cloud while the game's particle library draws them. It also changes the color of a white flash when it starts. Thickness, strength and time are never touched.
 - **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.
 - **Ray tracing:** it reads the map file and, for each pixel, sends rays through the map on the graphics card. Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.

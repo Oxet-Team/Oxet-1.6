@@ -9,9 +9,10 @@
 #include "radar.h"
 #include "raytracing.h"
 #include "scope.h"
+#include "stats.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.12.0"
+#define OXET_VERSION "0.13.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -30,6 +31,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     radar::SetEngine(engine);
     hud::SetEngine(engine);
     killfeed::SetEngine(engine);
+    stats::SetEngine(engine);
     effects::SetEngine(engine);
     options_tab::SetEngine(engine);
     cl_enginefunc_t *list = crosshair::WrapEngine(engine);
@@ -54,9 +56,10 @@ extern "C" void Oxet_HUD_Init() {
     radar::Register();
     hud::Register();
     killfeed::Register();
+    stats::Register();
     effects::Register();
     options_tab::Start();
-    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
+    g_engine->pfnConsolePrint("Oxet 1.6 version " OXET_VERSION " loaded. Its settings are in Options, under Oxet. Or type viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, stats_help, radar_help, effects_help, firstperson_help or rt_help to see its commands.\n");
 }
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
@@ -75,7 +78,15 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     scope::AfterRedraw();
     hud::AfterRedraw();
     killfeed::AfterRedraw();
+    stats::AfterRedraw();
     return answer;
+}
+
+// What the server says about you. Only looked at, to know when you are spectating.
+extern "C" void Oxet_HUD_TxferLocalOverrides(entity_state_s *state, const clientdata_s *client) {
+    original::LoadOriginal();
+    if (original::TxferLocalOverrides) original::TxferLocalOverrides(state, client);
+    if (client) stats::SetSpectating(client->iuser1 != 0);
 }
 
 extern "C" void Oxet_HUD_Shutdown() {
@@ -123,6 +134,7 @@ extern "C" void Oxet_F(void *list) {
     f->pDrawNormalTriangles = Oxet_HUD_DrawNormalTriangles;
     f->pCreateEntities = Oxet_HUD_CreateEntities;
     f->pShutdown = Oxet_HUD_Shutdown;
+    f->pTxferLocalOverrides = Oxet_HUD_TxferLocalOverrides;
     f->pStudioEvent = Oxet_HUD_StudioEvent;
     f->pStudioInterface = Oxet_HUD_GetStudioModelInterface;
 }
