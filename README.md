@@ -2,7 +2,7 @@
 
 A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
 
-Current stage: version 0.16.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+Current stage: version 0.17.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
 
 ## Settings
 
@@ -13,6 +13,7 @@ The same settings are console commands:
 | Group | Start with |
 |---|---|
 | Viewmodel position | `viewmodel_help` |
+| Inspect your weapon skin | `bind v viewmodel_inspect` |
 | Custom crosshair | `crosshair_style 1`, then `crosshair_help` |
 | Scope crosshair for sniper rifles | `scope_style 1`, then `scope_help` |
 | Map radar | `radar_style 1`, then `radar_help` |
@@ -32,6 +33,7 @@ The same settings are console commands:
 
 - **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
 - **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair, HUD, killfeed, chat and buy menu examples use the same code as the real ones.
+- **Inspect:** many weapon skins have an inspect animation the game never plays. Oxet finds it by its name in the skin's file and asks the engine to play it, on your screen only. The game's idle animation waits until it is over. Everything else the weapon does ends it at once.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
 - **Scope crosshair:** the game has two crosshairs in its scope. It draws four thin lines with the functions its windows use, and asks the engine to show a picture of a black cross with a red dot on top. Oxet catches both and draws yours instead. The black around the scope is still drawn by the game.
 - **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.

@@ -63,6 +63,8 @@ EXPORT int g_third = 42;
 EXPORT int CL_IsThirdPerson() { return g_third; }
 EXPORT int g_created = 0;
 EXPORT void HUD_CreateEntities() { g_created++; }
+// The game starting an animation of the weapon.
+EXPORT void PlayAnimation(int sequence, int body) { g_engine.pfnWeaponAnim(sequence, body); }
 // Arguments of mixed sizes, to prove the forwarders pass the stack on untouched.
 EXPORT void HUD_PostRunCmd(local_state_s *a, local_state_s *b, usercmd_s *c, int d, double e, unsigned f) { *reinterpret_cast<double *>(a) = reinterpret_cast<int>(b) + reinterpret_cast<int>(c) + d + e + f; }
 EXPORT float g_flash[3]{};

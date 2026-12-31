@@ -74,7 +74,7 @@ struct Section {
 const Section kSections[] = {
     {"Video", {20, 258}, {8, 8}, 216, 46},
     {"Crosshair", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Crosshair, 326, 12, 196, 196},
-    {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 10, 328, 0},   // as tall as your screen's shape asks for
+    {"Viewmodel", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Viewmodel, 194, 2, 328, 0},   // as tall as your screen's shape asks for
     {"Radar", {12, 190}, {4, 216}, 170, 45, true, preview::Kind::Radar, 194, 10, 328, 200},
     {"HUD", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Hud, 326, 12, 196, 196},
     {"Killfeed", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Killfeed, 326, 12, 196, 196},
@@ -317,7 +317,7 @@ void WriteCaptions() {
         if (!g_captions[s]) continue;
         const char *text = "";
         if (s == 1) text = Chosen(kWhichCrosshair) >= .5f ? (Chosen("scope_style") < .5f ? "This is the game's own. In Sniper\nscope, choose Only yours." : "Top: the whole scope.\nBelow: the middle at its real size.") : Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
-        if (s == 2) text = "The AK-47 is an example. This changes every weapon.";
+        if (s == 2) text = "The AK-47 is an example. This changes every weapon.\nTo inspect your skin: bind v viewmodel_inspect";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
         if (s == 7) {

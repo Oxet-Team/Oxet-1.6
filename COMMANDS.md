@@ -48,6 +48,14 @@ A setup or a code can only change Oxet's own settings. It never runs a command, 
 
 `viewmodel_bob` scales the game's own `cl_bob`, so it also changes the small camera movement that goes with it. `viewmodel_fov` needs the game's OpenGL mode.
 
+| Command | What it does |
+|---|---|
+| `viewmodel_inspect` | Plays the inspect animation of the weapon skin you are holding. Put it on a key: `bind v viewmodel_inspect` |
+
+Inspecting needs a skin that has an animation with "inspect" or "look" in its name. The game's own weapons have none, and then the console says so. A skin with two of them shows them in turn, and one with a separate animation for the silencer uses the right one.
+
+Only you see it. It does not start while you shoot, reload, take out a weapon or look through a scope, and each of those ends it at once. Pressing the key again starts it over.
+
 ### Custom crosshair
 
 | Command | What it does | Range | Normal |
@@ -285,7 +293,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | Command | What it will do |
 |---|---|
 | `viewmodel_hand` | Left or right hand |
-| `viewmodel_inspect` | Plays the inspect animation of your weapon skin when you press a key ([issue 1](https://github.com/Oxet-Team/Oxet-1.6/issues/1)) |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
 
 ### Scoreboard

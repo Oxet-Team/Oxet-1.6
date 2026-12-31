@@ -6,6 +6,7 @@
 #include "crosshair.h"
 #include "effects.h"
 #include "hud.h"
+#include "inspect.h"
 #include "killfeed.h"
 #include "options_tab.h"
 #include "radar.h"
@@ -15,7 +16,7 @@
 #include "stats.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.16.0"
+#define OXET_VERSION "0.17.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -27,6 +28,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     original::LoadOriginal();
     g_engine = engine;
     viewmodel::SetEngine(engine);
+    inspect::SetEngine(engine);
     raytracing::SetEngine(engine);
     body::SetEngine(engine);
     crosshair::SetEngine(engine);
@@ -48,6 +50,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     effects::WrapEngine(list);
     scope::WrapEngine(list);
     buymenu::WrapEngine(list);
+    inspect::WrapEngine(list);
     const int ok = original::Initialize(list, version);
     effects::HookSmoke();
     return ok;
@@ -57,6 +60,7 @@ extern "C" void Oxet_HUD_Init() {
     original::LoadOriginal();
     original::HudInit();
     viewmodel::Register();
+    inspect::Register();
     raytracing::Register();
     body::Register();
     crosshair::Register();
@@ -75,6 +79,7 @@ extern "C" void Oxet_HUD_Init() {
 
 extern "C" void Oxet_V_CalcRefdef(ref_params_t *params) {
     effects::ColourFlash();
+    inspect::Frame(params->intermission != 0);
     viewmodel::CalcRefdef(params);
     body::CalcRefdef(params);
     radar::CalcRefdef(params);
@@ -96,11 +101,13 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     return answer;
 }
 
-// What the server says about you. Only looked at, to know when you are spectating.
+// What the server says about you. Only looked at, to know when you are spectating or looking through a scope.
 extern "C" void Oxet_HUD_TxferLocalOverrides(entity_state_s *state, const clientdata_s *client) {
     original::LoadOriginal();
     if (original::TxferLocalOverrides) original::TxferLocalOverrides(state, client);
-    if (client) stats::SetSpectating(client->iuser1 != 0);
+    if (!client) return;
+    stats::SetSpectating(client->iuser1 != 0);
+    inspect::SetPlayer(client->iuser1 != 0, client->fov);
 }
 
 // The engine asks where the line you type in goes.
@@ -151,6 +158,7 @@ extern "C" int Oxet_HUD_GetStudioModelInterface(int version, r_studio_interface_
     const int ok = original::StudioInterface ? original::StudioInterface(version, interface_, body::WrapStudio(studio)) : 0;
     if (ok) {
         viewmodel::HookStudio(interface_, studio);
+        inspect::SetStudio(studio);
         body::HookStudio(interface_);
     }
     return ok;

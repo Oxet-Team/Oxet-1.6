@@ -112,7 +112,7 @@ int DrawModel(int flags) {
 void ShowSettings() {
     g_engine->pfnConsolePrint("\nViewmodel position. Type a name and a number, for example: viewmodel_offset_x 2\n\n");
     for (const Setting *s : kAll) s->Print(g_engine);
-    g_engine->pfnConsolePrint("\n  viewmodel_reset      puts everything back to normal\n\n");
+    g_engine->pfnConsolePrint("\n  viewmodel_inspect    shows off your weapon skin, if it has an animation for that. Bind it to a key: bind v viewmodel_inspect\n  viewmodel_reset      puts everything back to normal\n\n");
 }
 
 void ResetSettings() {

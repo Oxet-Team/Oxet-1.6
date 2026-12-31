@@ -2,6 +2,7 @@
 #include "sdk.h"
 #include "fake_clipboard.h"
 
+#include "studio.h"
 #include <GL/gl.h>
 #include <cmath>
 #include <cstdio>
@@ -62,6 +63,24 @@ std::string Middle(const std::string &s, int half) {
     return out;
 }
 
+// The engine's side of weapon animations, the way hw.dll does it: one number, and a start time filled in by the next drawing.
+int g_sequence;
+float g_start, g_time = 1;
+void PlayWeapon(int sequence, int body) { g_sequence = sequence; g_start = 0; g_view.curstate.body = body; }
+void DrawWeapon() { if (!g_start) g_start = g_time; g_view.curstate.sequence = g_sequence; g_view.curstate.animtime = g_start; }
+std::map<const model_s *, std::vector<byte>> g_files;
+void *Extradata(model_s *m) { auto it = g_files.find(m); return it == g_files.end() ? nullptr : it->second.data(); }
+struct Move { const char *name; int frames; float fps; };
+// A model file with only animations in it.
+std::vector<byte> MakeModel(const std::vector<Move> &moves) {
+    std::vector<byte> file(sizeof(studiohdr_t) + moves.size() * sizeof(mstudioseqdesc_t));
+    auto *head = reinterpret_cast<studiohdr_t *>(file.data());
+    head->numseq = static_cast<int>(moves.size()); head->seqindex = sizeof *head;
+    auto *s = reinterpret_cast<mstudioseqdesc_t *>(file.data() + sizeof *head);
+    for (size_t i = 0; i < moves.size(); i++) { strcpy(s[i].label, moves[i].name); s[i].numframes = moves[i].frames; s[i].fps = moves[i].fps; }
+    return file;
+}
+
 void MakeGl() {
     HWND w = CreateWindowW(L"STATIC", L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
     HDC dc = GetDC(w);
@@ -71,7 +90,7 @@ void MakeGl() {
 }
 }
 
-int main() {
+int main(int argc, char **argv) {
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(nullptr, path, MAX_PATH);
     wcscpy(wcsrchr(path, L'\\') + 1, L"cl_dlls\\client.dll");
@@ -105,7 +124,7 @@ int main() {
     engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = [](int, int, int, const rect_s *) { g_pictures++; };
     engine.pfnHookUserMsg = [](char *name, pfnUserMsgHook hook) { g_hooks[name] = hook; return 1; };
     engine.pfnGetLevelName = []() -> const char * { return "maps/none.bsp"; }; engine.COM_LoadFile = [](char *, int, int *) -> byte * { return nullptr; };
-    engine.GetClientTime = [] { return 1.f; }; engine.GetEntityByIndex = [](int) -> cl_entity_s * { return nullptr; }; engine.pfnGetPlayerInfo = [](int, hud_player_info_t *) {};
+    engine.GetClientTime = [] { return g_time; }; engine.pfnWeaponAnim = PlayWeapon; engine.GetEntityByIndex = [](int) -> cl_entity_s * { return nullptr; }; engine.pfnGetPlayerInfo = [](int, hud_player_info_t *) {};
     engine.Cmd_Argc = [] { return static_cast<int>(g_typed.size()); };
     engine.Cmd_Argv = [](int i) { return const_cast<char *>(g_typed.at(i).c_str()); };
     Check(f.pInitFunc(&engine, CLDLL_INTERFACE_VERSION) == 1, "Initialize returns the original's answer");
@@ -341,6 +360,66 @@ int main() {
         // When the folder cannot be made, nothing changes.
         put(plain); fs::remove_all(folder); { std::ofstream(folder) << "in the way"; } Check(has(run("oxet_save", {"x"}), "could not be saved") && has(run("crosshair_load", {code}), "nothing was changed") && everything() == plain, "without a place to keep your settings nothing is changed"); fs::remove_all(folder);
         g_vars["cl_bob"].value = .01f;
+    }
+
+    // ---------- inspect ----------
+    {
+        studio.Mod_Extradata = Extradata;
+        const auto has = [](const std::string &all, const char *part) { return all.find(part) != std::string::npos; };
+        const auto plays = reinterpret_cast<void (*)(int, int)>(GetProcAddress(orig, "PlayAnimation"));
+        const auto server = reinterpret_cast<void (*)(entity_state_s *, const clientdata_s *)>(GetProcAddress(oxet, "HUD_TxferLocalOverrides"));
+        const auto say = [&](int spectating, float fov) { entity_state_s s{}; clientdata_s c{}; c.iuser1 = spectating; c.fov = fov; server(&s, &c); };
+        const auto run = [&](float seconds) { for (const float end = g_time + seconds; g_time < end;) { g_time += .01f; frame(); DrawWeapon(); } };
+        const auto press = [&] { g_console.clear(); g_commands.at("viewmodel_inspect")(); run(.02f); return g_sequence; };
+        model_s rifle{}, silenced{}, plain{}, shotgun{}, knife{};
+        for (model_s *m : {&rifle, &silenced, &plain, &shotgun, &knife}) m->type = mod_studio;
+        g_files[&rifle] = MakeModel({{"idle", 2, 30}, {"reload", 74, 30}, {"draw", 31, 30}, {"shoot1", 16, 20}, {"Inspect", 121, 30}});
+        g_files[&silenced] = MakeModel({{"idle", 2, 30}, {"shoot1", 9, 20}, {"idle_unsil", 2, 30}, {"shoot1_unsil", 9, 20}, {"add_silencer", 61, 30}, {"detach_silencer", 61, 30}, {"inspect", 61, 30}, {"inspect_unsil", 61, 30}});
+        g_files[&plain] = MakeModel({{"idle1", 61, 16}, {"shoot1", 31, 35}});
+        g_files[&shotgun] = MakeModel({{"idle", 2, 30}, {"insert", 13, 30}, {"start_reload", 13, 30}, {"after_reload", 13, 30}, {"inspect", 61, 30}});
+        g_files[&knife] = MakeModel({{"idle", 240, 30}, {"draw", 31, 30}, {"inspect_1", 61, 30}, {"inspect_2", 31, 30}});
+        const auto hold = [&](model_s *m, int sequence) { g_view.model = m; plays(sequence, 0); run(.05f); };
+
+        g_view.model = nullptr; press(); Check(g_sequence == 0 && g_console.empty(), "without a weapon the inspect key does nothing");
+        hold(&rifle, 0); g_view.curstate.body = 3; Check(press() == 4 && g_view.curstate.body == 3, "the key plays the inspect animation, and the weapon keeps its parts");
+        run(3.8f); Check(g_sequence == 4, "it plays to the end"); run(.3f); Check(g_sequence == 0, "then the weapon stands still again");
+        hold(&rifle, 3); Check(press() == 3 && g_console.empty(), "not while shooting"); run(.8f); Check(press() == 4, "but right after"); plays(0, 5); run(.05f); Check(g_sequence == 4, "the game's idle animation does not cut it off"); run(4); Check(g_sequence == 0 && g_view.curstate.body == 5, "it comes afterwards");
+        hold(&rifle, 1); run(1); Check(press() == 1, "not while reloading"); hold(&rifle, 2); Check(press() == 2, "not while taking out a weapon"); run(1);
+        press(); plays(3, 0); run(.05f); Check(g_sequence == 3, "a shot ends it at once"); run(.8f); plays(0, 0); Check(g_sequence == 0, "and idle is the game's own again"); run(.05f); Check(press() == 4, "a new one can start"); run(.5f); plays(1, 0); run(5); Check(g_sequence == 1, "a reload ends it, and nothing comes after");
+        // Shots start inside the engine, where Oxet does not see them coming.
+        hold(&rifle, 0); press(); PlayWeapon(3, 0); run(.05f); plays(0, 0); Check(g_sequence == 0, "a shot from the engine ends it too");
+        run(.05f); press(); run(1); const float first = g_start; press(); Check(g_sequence == 4 && g_start > first, "pressing again starts over"); run(3.5f); Check(g_sequence == 4, "for its whole length"); run(.6f); Check(g_sequence == 0, "and still ends standing still");
+        g_commands.at("viewmodel_inspect")(); g_commands.at("viewmodel_inspect")(); run(5); Check(g_sequence == 0, "pressing twice at the same moment is fine");
+        // Zoomed in, dead, spectating.
+        say(0, 40); Check(press() == 0, "not while zoomed in"); say(0, 90); Check(press() == 4, "90 is not zoomed in"); run(.2f); say(0, 40); run(.05f); Check(g_sequence == 0, "zooming in ends it"); say(0, 0); Check(press() == 4, "neither is 0"); run(5); say(4, 90); Check(press() == 0, "not someone else's weapon"); say(0, 90);
+        hold(&rifle, 3); run(.8f); press(); say(0, 40); run(.05f); Check(g_sequence == 0, "zooming in soon after a shot leaves the weapon standing still"); say(0, 90);
+        // Another weapon.
+        hold(&rifle, 0); press(); run(.2f); g_view.model = &plain; plays(0, 0); run(.05f); Check(g_sequence == 0, "another weapon ends it"); run(.1f); press(); Check(g_sequence == 0 && has(g_console, "no inspect animation"), "a skin without one says so"); g_view.model = &rifle; run(.05f); plays(0, 0); Check(g_sequence == 0, "nothing is left of it when you switch back");
+        // Not drawn at all, for example with r_drawviewmodel 0.
+        g_commands.at("viewmodel_inspect")(); for (int i = 0; i < 100; i++) { g_time += .01f; frame(); } run(.05f); Check(g_sequence == 0, "it does not wait for ever when the weapon is hidden");
+        // With and without the silencer.
+        hold(&silenced, 0); Check(press() == 6, "with the silencer on"); Check(press() == 6, "and again"); run(3); hold(&silenced, 2); Check(press() == 7, "without it"); run(3); Check(g_sequence == 2, "back to the weapon without a silencer"); hold(&silenced, 5); run(2.1f); Check(press() == 7, "just taken off"); hold(&silenced, 4); run(2.1f); Check(press() == 6, "just put on");
+        hold(&shotgun, 2); run(.6f); Check(press() == 2, "not between the shells"); plays(1, 0); run(.6f); Check(press() == 1, "nor after one"); plays(3, 0); run(.6f); Check(press() == 4, "but when it is loaded");
+        hold(&knife, 0); Check(press() == 2, "a knife with two shows the first"); run(3); Check(press() == 3, "then the second"); Check(press() == 2, "then the first again"); run(3); Check(g_sequence == 0, "and goes back to its long idle");
+        // Broken or missing files.
+        model_s none{}, wall{}, empty{}; none.type = empty.type = mod_studio; wall.type = mod_brush; g_files[&empty] = MakeModel({}); for (model_s *m : {&none, &wall, &empty}) { g_view.model = m; plays(0, 0); run(.05f); Check(press() == 0, "a model without animations is left alone"); }
+        hold(&rifle, 0); g_view.curstate.sequence = 900; g_commands.at("viewmodel_inspect")(); Check(g_sequence == 0, "nor is a number the model does not have"); plays(900, 1); Check(g_sequence == 900 && g_view.curstate.body == 1, "what the game asks for always goes through");
+
+        // The skins that are really in the game folder, when it is given.
+        if (argc > 1) for (auto &e : std::filesystem::directory_iterator(std::filesystem::path(argv[1]) / "cstrike/models")) {
+            const std::string file = e.path().filename().string(); if (!file.starts_with("v_") || e.path().extension() != ".mdl") continue;
+            model_s real{}; real.type = mod_studio; std::ifstream in(e.path(), std::ios::binary); g_files[&real] = {std::istreambuf_iterator<char>(in), {}};
+            const auto *head = reinterpret_cast<const studiohdr_t *>(g_files[&real].data()); const auto *s = reinterpret_cast<const mstudioseqdesc_t *>(g_files[&real].data() + head->seqindex);
+            printf("%-20s", file.c_str()); std::string seen;
+            for (int from = 0; from < head->numseq; from++) {
+                if (!strstr(s[from].label, "idle")) continue;
+                hold(&real, from); const int got = press(); if (got == from) { Check(has(g_console, "no inspect animation"), "a real skin without one says so"); printf(" %s: none", s[from].label); continue; }
+                printf(" %s: %s", s[from].label, s[got].label); Check(strstr(s[got].label, "inspect") != nullptr, "a real skin plays its inspect"); plays(from, 0);
+                run((s[got].numframes - 1) / s[got].fps - .1f); Check(g_sequence == got, "to its end"); run(.2f); Check(g_sequence == from, "and goes back");
+            }
+            puts(""); g_files.erase(&real); g_view.model = nullptr;
+        }
+        g_view.model = nullptr; g_view.curstate = {}; say(0, 0);
     }
 
     // Everything Oxet adds has to be written down.
