@@ -40,6 +40,7 @@ Changes to the game's look stay off until you turn them on, so the game looks fa
 | **HUD** | Move, resize and recolor health, armor, ammo, money and the timer, in the game's look, Oxet's, or one like CS:GO or CS2 |
 | **Damage direction** | Move, resize and recolor the marks that show where you were hit from, or use arcs |
 | **Round messages** | Move, resize and recolor texts such as "Terrorists Win!", and choose how long they stay |
+| **Weapon list** | The list you see when you switch weapons: move, resize and recolor it, or use one like CS:GO or CS2 |
 | **Killfeed** | Move, resize and recolor it, and put a box around your own kills |
 | **Chat** | Move, resize and recolor it, and choose how long messages stay |
 | **Buy menu** | Choose the game's own, a list for the number keys, a wheel like CS:GO or columns like CS2 |
@@ -95,7 +96,7 @@ For anything else, [open an issue](https://github.com/Oxet-Team/Oxet-1.6/issues)
 
 ## Where it stands
 
-This is version 0.19.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
+This is version 0.20.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
 
 ## For developers
 

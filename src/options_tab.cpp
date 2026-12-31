@@ -92,7 +92,7 @@ struct Control {
     Kind kind;
     const char *setting, *text;
     int decimals;
-    const char *choices[8];   // for a list: 0, 1, 2, ...
+    const char *choices[9];   // for a list: 0, 1, 2, ...
     int first;                // the number of the first choice
     int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the list above it
 };
@@ -175,7 +175,7 @@ constexpr Control kControls[] = {
     {3, 1, Kind::Check, "radar_round", "Round"},
 
     {4, 0, Kind::List, "hud_style", "HUD", 0, {"The game's own", "Oxet", "Like CS:GO", "Like CS2"}},
-    {4, 0, Kind::List, kWhichPart, "Change", 0, {"Every part", "Health", "Armor", "Ammo", "Money", "Timer", "Damage direction", "Round messages"}},
+    {4, 0, Kind::List, kWhichPart, "Change", 0, {"Every part", "Health", "Armor", "Ammo", "Money", "Timer", "Damage direction", "Round messages", "Weapon list"}},
     {4, 0, Kind::Slider, "hud_scale", "Size", 1, {}, 0, 1},
     {4, 0, Kind::Slider, "hud_background", "Background", 0, {}, 0, 1},
     {4, 1, Kind::Check, "hud_same_color", "Same color for all", 0, {}, 0, 1},
@@ -232,6 +232,16 @@ constexpr Control kControls[] = {
     {4, 1, Kind::Slider, "messages_red", "Red", 0, {}, 0, 8},
     {4, 1, Kind::Slider, "messages_green", "Green", 0, {}, 0, 8},
     {4, 1, Kind::Slider, "messages_blue", "Blue", 0, {}, 0, 8},
+    {4, 0, Kind::List, "weapons_style", "List", 0, {"The game's own", "Like CS:GO", "Like CS2"}, 0, 9},
+    {4, 0, Kind::Slider, "weapons_x", "Place, left to right", 0, {}, 0, 9},
+    {4, 0, Kind::Slider, "weapons_y", "Place, top to bottom", 0, {}, 0, 9},
+    {4, 0, Kind::Slider, "weapons_scale", "Size", 1, {}, 0, 9},
+    {4, 1, Kind::Slider, "weapons_red", "Red", 0, {}, 0, 9},
+    {4, 1, Kind::Slider, "weapons_green", "Green", 0, {}, 0, 9},
+    {4, 1, Kind::Slider, "weapons_blue", "Blue", 0, {}, 0, 9},
+    {4, 1, Kind::Slider, "weapons_background", "Background", 0, {}, 0, 9},
+    {4, 1, Kind::Slider, "weapons_time", "Seconds shown", 1, {}, 0, 9},
+    {4, 1, Kind::Check, "weapons_always", "Always shown", 0, {}, 0, 9},
 
     {5, 0, Kind::Slider, "killfeed_x", "Place, left to right"},
     {5, 0, Kind::Slider, "killfeed_y", "Place, top to bottom"},
@@ -298,7 +308,7 @@ constexpr Control kControls[] = {
     {9, 1, Kind::Slider, "stats_blue", "Blue"},
     {9, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
-constexpr int kGroups = 9;   // one more than the highest
+constexpr int kGroups = 10;   // one more than the highest
 static_assert([] { for (const Control &c : kControls) if (c.group < 0 || c.group >= kGroups) return false; return true; }());
 // The last tab, for saving and sharing, has buttons in place of settings.
 constexpr int kSetups = 10;
@@ -360,6 +370,7 @@ void ShowGroups() {
         if (!c.group) continue;
         bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.group < 7 && c.column == 1) : c.group == (c.section == 1 ? crosshair : c.section == 6 ? chat : colour);
         if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
+        for (const char *n : {"weapons_background", "weapons_time", "weapons_always"}) if (!strcmp(c.setting, n)) show = show && Chosen("weapons_style") >= .5f;
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
     }
@@ -374,7 +385,7 @@ void WriteCaptions() {
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
         if (s == 4) {
             const float part = Chosen(kWhichPart);
-            text = part >= 6.5f ? "The text in the middle,\nsuch as Terrorists Win!" : part >= 5.5f ? "Where you were hit from:\nfront, right, back or left." : part >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : Chosen("hud_style") >= 1.5f ? "It has its own places and colors,\nuntil you move a slider." : "";
+            text = part >= 7.5f ? (Chosen("weapons_style") < .5f ? "The other two also show\nafter every switch." : Chosen("weapons_always") >= .5f ? "It stays on the screen." : "It has its own place and color,\nuntil you move a slider.") : part >= 6.5f ? "The text in the middle,\nsuch as Terrorists Win!" : part >= 5.5f ? "Where you were hit from:\nfront, right, back or left." : part >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : Chosen("hud_style") >= 1.5f ? "It has its own places and colors,\nuntil you move a slider." : "";
         }
         if (s == 7) {
             constexpr const char *kAbout[] = {"The game's own. Size and color are for the other three.", "Only the number keys. The mouse keeps aiming.", "Number keys or the mouse. It stays open after you buy.", "Number keys or the mouse. It stays open after you buy."};

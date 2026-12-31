@@ -12,6 +12,9 @@
 #include "scope.h"
 #include "stats.h"
 #include "studio.h"
+#include "silhouettes.h"
+#include "weapon_list.h"
+#include "weapon_model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,105 +116,15 @@ void DrawCrosshair(Canvas &to, int screenHeight, const preview::Value &value, do
 }
 
 // ---------- viewmodel ----------
-// The game's own AK-47, standing still, as a list of triangles around the player's eye: forward, left, up.
-struct Corner { float at[3], light, s, t; };
-struct Skin { int width = 0, height = 0; const uint8_t *pixels = nullptr, *colours = nullptr; bool holes = false; };
-struct Weapon {
-    bool tried = false;
-    std::vector<uint8_t> file;
-    std::vector<Skin> skins;
-    struct Triangle { Corner corner[3]; int skin; };
-    std::vector<Triangle> triangles;
-    // Files can be broken, so every look into this one is checked.
-    template <class T> const T *At(int offset, int count = 1) const {
-        if (offset < 0 || count < 0 || static_cast<uint64_t>(offset) + static_cast<uint64_t>(count) * sizeof(T) > file.size()) return nullptr;
-        return reinterpret_cast<const T *>(file.data() + offset);
-    }
-} g_weapon;
-
-// One of a bone's six numbers in the first frame of an animation.
-float FirstFrame(const Weapon &w, const mstudiobone_t &bone, int animation, int j) {
-    const auto *a = w.At<mstudioanim_t>(animation);
-    if (!a || !a->offset[j]) return bone.value[j];
-    const auto *v = w.At<mstudioanimvalue_t>(animation + a->offset[j], 2);
-    return v && v->num.valid ? bone.value[j] + v[1].value * bone.scale[j] : bone.value[j];
-}
-
-bool ReadWeapon(Weapon &w) {
-    if (!EngineLoader(g_engine)("models/v_ak47.mdl", w.file)) return false;
-    const auto *head = w.At<studiohdr_t>(0);
-    if (!head || head->id != 0x54534449 || head->version != 10 || head->numbones < 1 || head->numbones > MAXSTUDIOBONES) return false;
-    const auto *bones = w.At<mstudiobone_t>(head->boneindex, head->numbones);
-    const auto *idle = w.At<mstudioseqdesc_t>(head->seqindex);
-    const auto *textures = w.At<mstudiotexture_t>(head->textureindex, head->numtextures);
-    const auto *refs = w.At<short>(head->skinindex, head->numskinref);
-    if (!bones || !idle || idle->seqgroup || !textures || !refs) return false;
-
-    float place[MAXSTUDIOBONES][3][4];
-    for (int i = 0; i < head->numbones; i++) {
-        if (bones[i].parent >= i) return false;
-        float v[6];
-        for (int j = 0; j < 6; j++) v[j] = FirstFrame(w, bones[i], idle->animindex + i * static_cast<int>(sizeof(mstudioanim_t)), j);
-        const float sr = sinf(v[3]), cr = cosf(v[3]), sp = sinf(v[4]), cp = cosf(v[4]), sy = sinf(v[5]), cy = cosf(v[5]);
-        const float m[3][4] = {{cp * cy, sr * sp * cy - cr * sy, cr * sp * cy + sr * sy, v[0]}, {cp * sy, sr * sp * sy + cr * cy, cr * sp * sy - sr * cy, v[1]}, {-sp, sr * cp, cr * cp, v[2]}};
-        if (bones[i].parent < 0) { memcpy(place[i], m, sizeof m); continue; }
-        const auto &p = place[bones[i].parent];
-        for (int r = 0; r < 3; r++) for (int c = 0; c < 4; c++) place[i][r][c] = p[r][0] * m[0][c] + p[r][1] * m[1][c] + p[r][2] * m[2][c] + (c == 3 ? p[r][3] : 0);
-    }
-    for (int i = 0; i < head->numtextures; i++) {
-        const auto &t = textures[i];
-        Skin s;
-        if (t.width > 0 && t.height > 0 && t.width <= 1024 && t.height <= 1024) s.pixels = w.At<uint8_t>(t.index, t.width * t.height + 768);
-        if (s.pixels) { s.width = t.width; s.height = t.height; s.colours = s.pixels + t.width * t.height; s.holes = (t.flags & 0x40) != 0; }
-        w.skins.push_back(s);
-    }
-    const auto *parts = w.At<mstudiobodyparts_t>(head->bodypartindex, head->numbodyparts);
-    if (!parts) return false;
-    for (int b = 0; b < head->numbodyparts; b++) {
-        const auto *model = w.At<mstudiomodel_t>(parts[b].modelindex);
-        if (!model) return false;
-        const auto *points = w.At<vec3_t>(model->vertindex, model->numverts), *normals = w.At<vec3_t>(model->normindex, model->numnorms);
-        const auto *pointBones = w.At<uint8_t>(model->vertinfoindex, model->numverts), *normalBones = w.At<uint8_t>(model->norminfoindex, model->numnorms);
-        const auto *meshes = w.At<mstudiomesh_t>(model->meshindex, model->nummesh);
-        if (!points || !normals || !pointBones || !normalBones || !meshes) return false;
-        for (int k = 0; k < model->nummesh; k++) {
-            if (meshes[k].skinref < 0 || meshes[k].skinref >= head->numskinref) return false;
-            const int skin = refs[meshes[k].skinref];
-            if (skin < 0 || skin >= head->numtextures || !w.skins[skin].pixels) return false;
-            int at = meshes[k].triindex;
-            for (;;) {
-                const short *start = w.At<short>(at);
-                if (!start) return false;
-                const int count = abs(*start);
-                if (!count) break;
-                const bool fan = *start < 0;
-                const short *t = w.At<short>(at + 2, count * 4);
-                if (!t) return false;
-                at += 2 + count * 8;
-                std::vector<Corner> run;
-                for (int i = 0; i < count; i++, t += 4) {
-                    if (t[0] < 0 || t[0] >= model->numverts || t[1] < 0 || t[1] >= model->numnorms || pointBones[t[0]] >= head->numbones || normalBones[t[1]] >= head->numbones) return false;
-                    const auto &m = place[pointBones[t[0]]], &nm = place[normalBones[t[1]]];
-                    const float *p = points[t[0]], *n = normals[t[1]];
-                    Corner c{};
-                    float facing[3];
-                    for (int r = 0; r < 3; r++) { c.at[r] = m[r][0] * p[0] + m[r][1] * p[1] + m[r][2] * p[2] + m[r][3]; facing[r] = nm[r][0] * n[0] + nm[r][1] * n[1] + nm[r][2] * n[2]; }
-                    c.light = std::clamp(.75f + .35f * facing[2] - .15f * facing[0], .35f, 1.15f);   // light from above
-                    c.s = t[2]; c.t = t[3];
-                    run.push_back(c);
-                }
-                for (int i = 2; i < count; i++) w.triangles.push_back({{fan ? run[0] : run[i & 1 ? i - 1 : i - 2], fan ? run[i - 1] : run[i & 1 ? i - 2 : i - 1], run[i]}, skin});
-            }
-        }
-    }
-    return !w.triangles.empty();
-}
+// The game's own AK-47, standing still.
+using weapon_model::Corner; using weapon_model::Skin;
+struct Weapon : weapon_model::Model { using Triangle = weapon_model::Triangle; bool tried = false; } g_weapon;
 
 double g_moveUntil;       // the example walks and turns for a moment after you change one of those two settings
 float g_lastMoves[2] = {-1, -1};
 
 void DrawViewmodel(Canvas &to, const preview::Value &value, double seconds) {
-    if (!g_weapon.tried) { g_weapon.tried = true; if (!g_engine || !ReadWeapon(g_weapon)) g_weapon.triangles.clear(); }
+    if (!g_weapon.tried) { g_weapon.tried = true; if (!g_engine || !weapon_model::Read(EngineLoader(g_engine), "models/v_ak47.mdl", g_weapon)) g_weapon.triangles.clear(); }
 
     // Walking and turning, worked out the way the game and Oxet do it.
     const float left_ = static_cast<float>(g_moveUntil - seconds), moving = std::clamp(left_, 0.f, 1.f), now = static_cast<float>(seconds - g_moveUntil);
@@ -619,6 +532,87 @@ void DrawMessage(Canvas &to, const Shrunk &screen, float below, float close, flo
     put({to, roundf(to.width / 2.f - (plate.x + plate.w / 2) * fit), roundf(below + close / 2 - (plate.y + plate.h / 2) * fit), fit});
 }
 
+// ---------- the weapon list, on the same page ----------
+std::map<std::string, silhouettes::Shape> g_shapes;
+std::map<std::string, Sheet> g_sheets;   // the game's pictures of weapons
+
+// The game's own, in the places where the game puts it.
+struct OwnPiece { float x, y, w, h; const Sheet *from; int s, t; float r, g, b, a; };
+std::vector<OwnPiece> GameList() {
+    std::vector<OwnPiece> out;
+    const silhouettes::Loader load = EngineLoader(g_engine);
+    const auto picture = [&](const std::string &list, const char *name, float x, float y, float bright) {
+        silhouettes::Entry e;
+        if (!silhouettes::Find(load, list, name, 640, e)) return std::pair{0.f, 0.f};
+        Sheet &sheet = g_sheets[e.sprite];
+        if (!sheet.tried) { sheet.tried = true; ReadSprite(("sprites/" + e.sprite + ".spr").c_str(), sheet.width, sheet.height, sheet.rgb); }
+        const float w = static_cast<float>(e.w), h = static_cast<float>(e.h);
+        if (e.x >= 0 && e.y >= 0 && e.x + e.w <= sheet.width && e.y + e.h <= sheet.height) out.push_back({x, y, w, h, &sheet, e.x, e.y, 255 * bright, 160 * bright, 0, 1});
+        return std::pair{w, h};
+    };
+    float x = 138;
+    for (int slot = 0; slot < 5; slot++) {
+        const auto [w, h] = picture("sprites/hud.txt", ("bucket" + std::to_string(slot + 1)).c_str(), x, 10, 1);
+        if (w <= 0) return {};
+        float y = 10 + h + 10;
+        if (slot == 0) {
+            const float wide = picture("sprites/weapon_m4a1.txt", "weapon_s", x, y, .75f).first;
+            picture("sprites/hud.txt", "selection", x, y, .75f);
+            out.push_back({x, y + 3, 20, 4, nullptr, 0, 0, 0, 255, 0, 1});
+            x += std::max(wide, w) + 5;
+            continue;
+        }
+        for (int i = 0; i < (slot == 3 ? 2 : slot == 4 ? 0 : 1); i++, y += h + 5) out.push_back({x, y, w, h, nullptr, 0, 0, 255, 160, 0, .5f});
+        x += w + 5;
+    }
+    return out;
+}
+// Top: the list in its place. Below: the weapon you are choosing, at its real size if it fits.
+void DrawWeapons(Canvas &to, const Shrunk &screen, float below, float close, float W, float H, const preview::Value &value) {
+    if (!g_engine) return;
+    const weapon_list::Look look = weapon_list::ReadLook(value);
+    if (look.style == weapon_list::kGameStyle) {
+        const std::vector<OwnPiece> list = GameList();
+        if (list.empty()) return;
+        hud::Area box{list[0].x, list[0].y, 0, 170};
+        for (const OwnPiece &p : list) box.w = std::max(box.w, p.x + p.w - box.x);
+        const auto put = [&](float left, float top, float scale) {
+            const Shrunk on{to, left - box.x * scale, top - box.y * scale, scale};
+            for (const OwnPiece &p : list) {
+                hud::Colour c = weapon_list::GameTint(look, static_cast<int>(p.r), static_cast<int>(p.g), static_cast<int>(p.b));
+                c.a = p.a;
+                if (!p.from) { on.Blend(p.x, p.y, p.w, p.h, c, [](float, float) { return 1.f; }, true); continue; }
+                on.Blend(p.x, p.y, p.w, p.h, c, [&](float u, float v) { return p.from->rgb[(static_cast<size_t>(p.t + static_cast<int>(v)) * p.from->width + p.s + static_cast<int>(u)) * 3] / 255.f; }, true);
+            }
+        };
+        const hud::Move at = weapon_list::MoveGame(look, box, W, H);
+        put(screen.x0 + at.x * screen.fit, screen.y0 + at.y * screen.fit, at.scale * screen.fit);
+        const float fit = std::min({look.scale, (to.width - 8) / box.w, (close - 8) / 75});   // as tall as one weapon and its number
+        put(roundf(to.width / 2.f - box.w / 2 * fit), roundf(below + 4), fit);
+        return;
+    }
+    const std::vector<weapon_list::Item> items{{"m4a1", 0, true}, {"usp", 1}, {"knife", 2}, {"hegrenade", 3}, {"flashbang", 3, false, false, 2}};
+    for (const auto &i : items) if (const auto [at, made] = g_shapes.try_emplace(i.weapon); made) at->second = silhouettes::Make(EngineLoader(g_engine), i.weapon);
+    const weapon_list::Arranged list = weapon_list::Arrange(look, items, [](const std::string &w) { const auto &s = g_shapes[w]; return std::pair{s.wide, s.tall}; }, W, H);
+    const auto put = [&](const Shrunk &on) {
+        for (const weapon_list::Piece &p : list.pieces) {
+            if (p.what == weapon_list::Piece::kStrip) on.Blend(p.x, p.y, p.w, p.h, p.colour, [&](float u, float) { return p.fromLeft ? 1 - u / p.w : u / p.w; });
+            else if (p.what == weapon_list::Piece::kText) on.Text(letters::Write(p.text, p.tall), p.x, p.y, std::max(1.f, roundf(p.tall / 16.f)), p.colour);
+            else {
+                const silhouettes::Shape &s = g_shapes[p.text];
+                on.Blend(p.x, p.y, p.w, p.h, p.colour, [&](float u, float v) { return s.ink[static_cast<size_t>(std::min(static_cast<int>(v / p.h * s.height), s.height - 1)) * s.width + std::min(static_cast<int>(u / p.w * s.width), s.width - 1)] / 255.f; });
+            }
+        }
+    };
+    put(screen);
+    const weapon_list::Piece &first = list.pieces[0];   // the strip of the chosen one
+    const float fit = std::min({1.f, (to.width - 8) / first.w, (close - 8) / first.h});
+    const Shrunk up{to, roundf(to.width / 2.f - (first.x + first.w / 2) * fit), roundf(below + close / 2 - (first.y + first.h / 2) * fit), fit};
+    // Only what belongs on this part of the example.
+    Canvas part{to.pixels + static_cast<size_t>(below) * to.stride * 4, to.width, static_cast<int>(close), to.stride};
+    put({part, up.x0, up.y0 - below, fit});
+}
+
 // Top: your whole screen with every part in its place. Below: the part you are changing, at its real size if it fits.
 void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
     if (!g_numbers.tried) { g_numbers.tried = true; ReadSprite("sprites/640hud7.spr", g_numbers.width, g_numbers.height, g_numbers.rgb); }
@@ -636,10 +630,10 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         else to.Clear(x, y);
     }
     const int page = static_cast<int>(value("OxetHudPart")), chosen = std::clamp(page - 1, 0, hud::kParts - 1);
-    const auto others = [&] {   // the last two in the list are not parts of the HUD itself
+    const auto others = [&] {   // the last three in the list are not parts of the HUD itself
         if (page <= hud::kParts) return false;
         const Shrunk screen{to, static_cast<float>(left), 0, small};
-        (page == hud::kParts + 1 ? DrawHits : DrawMessage)(to, screen, static_cast<float>(below), kClose, W, H, value);
+        (page == hud::kParts + 1 ? DrawHits : page == hud::kParts + 2 ? DrawMessage : DrawWeapons)(to, screen, static_cast<float>(below), kClose, W, H, value);
         return true;
     };
     const hud::Look look = hud::ReadLook(value);
@@ -927,7 +921,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         [] { std::vector<const char *> n = {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha", "OxetCrosshairPart"}; n.insert(n.end(), scope::SettingNames().begin(), scope::SettingNames().end()); return n; }(),
         {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
-        [] { std::vector<const char *> n = hud::SettingNames(); for (const auto *more : {&damage::SettingNames(), &messages::SettingNames()}) n.insert(n.end(), more->begin(), more->end()); n.insert(n.end(), {"OxetHudPart", "radar_style", "radar_scale", "radar_x", "radar_y"}); return n; }(),
+        [] { std::vector<const char *> n = hud::SettingNames(); for (const auto *more : {&damage::SettingNames(), &messages::SettingNames(), &weapon_list::SettingNames()}) n.insert(n.end(), more->begin(), more->end()); n.insert(n.end(), {"OxetHudPart", "radar_style", "radar_scale", "radar_x", "radar_y"}); return n; }(),
         {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
         killfeed::SettingNames(),
         stats::SettingNames(),
@@ -976,6 +970,7 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
 
 void preview::Forget() {
     g_weapon = {}; g_radar = {}; g_numbers = {}; g_weapons = {}; g_puff = {}; g_marks = {};
+    g_shapes.clear(); g_sheets.clear();
     g_shop.clear();
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }

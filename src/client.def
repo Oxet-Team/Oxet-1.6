@@ -30,7 +30,7 @@ EXPORTS
   HUD_TempEntUpdate = Forward_HUD_TempEntUpdate
   HUD_TxferLocalOverrides = Oxet_HUD_TxferLocalOverrides
   HUD_TxferPredictionData = Forward_HUD_TxferPredictionData
-  HUD_UpdateClientData = Forward_HUD_UpdateClientData
+  HUD_UpdateClientData = Oxet_HUD_UpdateClientData
   HUD_VidInit = Forward_HUD_VidInit
   HUD_VoiceStatus = Forward_HUD_VoiceStatus
   IN_Accumulate = Forward_IN_Accumulate

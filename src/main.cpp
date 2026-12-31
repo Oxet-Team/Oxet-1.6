@@ -17,8 +17,9 @@
 #include "setups.h"
 #include "stats.h"
 #include "viewmodel.h"
+#include "weapon_list.h"
 
-#define OXET_VERSION "0.19.0"
+#define OXET_VERSION "0.20.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -41,6 +42,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     chat::SetEngine(engine);
     damage::SetEngine(engine);
     messages::SetEngine(engine);
+    weapon_list::SetEngine(engine);
     buymenu::SetEngine(engine);
     stats::SetEngine(engine);
     effects::SetEngine(engine);
@@ -53,6 +55,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     chat::WrapEngine(list);
     damage::WrapEngine(list);
     messages::WrapEngine(list);
+    weapon_list::WrapEngine(list);
     effects::WrapEngine(list);
     scope::WrapEngine(list);
     buymenu::WrapEngine(list);
@@ -77,6 +80,7 @@ extern "C" void Oxet_HUD_Init() {
     chat::Register();
     damage::Register();
     messages::Register();
+    weapon_list::Register();
     buymenu::Register();
     stats::Register();
     effects::Register();
@@ -100,6 +104,7 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     chat::BeforeRedraw(scope::Surface());
     damage::BeforeRedraw();
     messages::BeforeRedraw(scope::Surface());
+    weapon_list::BeforeRedraw();
     scope::BeforeRedraw(scope::Surface());
     const int answer = original::Redraw ? original::Redraw(time, intermission) : 0;
     scope::AfterRedraw();
@@ -108,6 +113,7 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     killfeed::AfterRedraw();
     chat::AfterRedraw();
     messages::AfterRedraw();
+    weapon_list::AfterRedraw(intermission != 0);
     stats::AfterRedraw();
     buymenu::AfterRedraw(intermission);
     return answer;
@@ -120,6 +126,13 @@ extern "C" void Oxet_HUD_TxferLocalOverrides(entity_state_s *state, const client
     if (!client) return;
     stats::SetSpectating(client->iuser1 != 0);
     inspect::SetPlayer(client->iuser1 != 0, client->fov);
+}
+
+// Every frame the engine tells the game which weapons you have.
+extern "C" int Oxet_HUD_UpdateClientData(client_data_t *data, float time) {
+    original::LoadOriginal();
+    if (data) weapon_list::SetWeapons(data->iWeaponBits);
+    return original::UpdateClientData ? original::UpdateClientData(data, time) : 0;
 }
 
 // The engine asks where the line you type in goes.
@@ -192,6 +205,7 @@ extern "C" void Oxet_F(void *list) {
     f->pKeyEvent = Oxet_HUD_Key_Event;
     f->pCL_CreateMove = Oxet_CL_CreateMove;
     f->pChatInputPosition = Oxet_HUD_ChatInputPosition;
+    f->pHudUpdateClientDataFunc = Oxet_HUD_UpdateClientData;
     f->pTxferLocalOverrides = Oxet_HUD_TxferLocalOverrides;
     f->pStudioEvent = Oxet_HUD_StudioEvent;
     f->pStudioInterface = Oxet_HUD_GetStudioModelInterface;

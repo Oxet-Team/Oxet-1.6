@@ -14,6 +14,7 @@ HudInitFn DrawNormalTriangles;
 HudInitFn CreateEntities;
 HudInitFn HudShutdown;
 void (*TxferLocalOverrides)(entity_state_s *, const clientdata_s *);
+int (*UpdateClientData)(client_data_t *, float);
 int (*IsThirdPerson)();
 void (*ChatInputPosition)(int *, int *);
 int (*KeyEvent)(int, int, const char *);
@@ -91,6 +92,7 @@ extern "C" void __cdecl original::LoadOriginal() {
     Find(dll, "HUD_CreateEntities", CreateEntities);
     Find(dll, "HUD_Shutdown", HudShutdown);
     Find(dll, "HUD_TxferLocalOverrides", TxferLocalOverrides);
+    Find(dll, "HUD_UpdateClientData", UpdateClientData);
     Find(dll, "CL_IsThirdPerson", IsThirdPerson);
     Find(dll, "HUD_ChatInputPosition", ChatInputPosition);
     Find(dll, "HUD_Key_Event", KeyEvent);

@@ -15,6 +15,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1`, `2` or `3` |
 | Damage direction | `damage_help` | `damage_reset` | you change something |
 | Round messages | `messages_help` | `messages_reset` | you change something |
+| Weapon list | `weapons_help` | `weapons_reset` | you change something |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
 | Chat | `chat_help` | `chat_reset` | you change something |
 | Buy menu | `buymenu_help` | `buymenu_reset` | `buymenu_style 1`, `2` or `3` |
@@ -238,6 +239,28 @@ The text in the middle of the screen, such as "Terrorists Win!" and "The bomb ha
 | `messages_reset` | Puts everything back to normal | | |
 
 With everything at its normal value the game draws them itself. `messages_time` takes the place of `scr_centertime`; at 2 the game's own setting counts. A server can also write text straight to the screen, without the game's help. That text stays as it is. A different size needs the game's OpenGL mode.
+
+### Weapon list
+
+The list you see when you switch weapons. You can change the game's own, or use one like CS:GO or CS2.
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `weapons_style` | `0` the game's own, `1` like CS:GO, `2` like CS2 | 0, 1, 2 | 0 |
+| `weapons_x` | Place across the screen: 0 is left, 100 is right | 0 to 100 | 8 |
+| `weapons_y` | Place down the screen: 0 is top, 100 is bottom | 0 to 100 | 0 |
+| `weapons_scale` | Size | 0.5 to 3 | 1 |
+| `weapons_time` | How many seconds it shows after a switch. Only styles 1 and 2 | 0 to 10 | 2 |
+| `weapons_always` | `1` always shows it. Only styles 1 and 2 | 0 or 1 | 0 |
+| `weapons_background` | Dark strips behind it. 0 is none, 255 is solid. Only styles 1 and 2 | 0 to 255 | 110 |
+| `weapons_color` | Color: red, green, blue. For example `weapons_color 0 255 255` | 0 to 255 each | 255 160 0 |
+| `weapons_red`, `weapons_green`, `weapons_blue` | Only one part of that color | 0 to 255 | 255, 160, 0 |
+| `weapons_help` | Lists these with their current values | | |
+| `weapons_reset` | Puts everything back to normal | | |
+
+Styles 1 and 2 have their own place and color, at the bottom right and in white. They use those until you change `weapons_x`, `weapons_y` or the color.
+
+With `hud_fastswitch 1` the game mostly switches without showing a list. Styles 1 and 2 show for a moment after every switch, so you see them then too. Weapons without ammo stay red in every style.
 
 ### Chat
 

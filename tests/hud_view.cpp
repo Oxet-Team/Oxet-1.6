@@ -10,6 +10,7 @@
 #include "letters.h"
 #include "scope.h"
 #include "stats.h"
+#include "weapon_list.h"
 #include "net_api.h"
 #include "effects.h"
 #include "gl_2d.h"
@@ -301,7 +302,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); damage::SetEngine(&engine); damage::Register(); damage::WrapEngine(&list); messages::SetEngine(&engine); messages::Register(); messages::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); damage::SetEngine(&engine); damage::Register(); damage::WrapEngine(&list); messages::SetEngine(&engine); messages::Register(); messages::WrapEngine(&list); weapon_list::SetEngine(&engine); weapon_list::Register(); weapon_list::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -335,7 +336,7 @@ int main(int argc, char **argv) {
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
         g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); g_marks.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); damage::BeforeRedraw(); messages::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); damage::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); messages::AfterRedraw(); stats::AfterRedraw(); buymenu::AfterRedraw(0);
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); damage::BeforeRedraw(); messages::BeforeRedraw(&g_surface); weapon_list::SetWeapons(me.iWeaponBits); weapon_list::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); damage::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); messages::AfterRedraw(); weapon_list::AfterRedraw(false); stats::AfterRedraw(); buymenu::AfterRedraw(0);
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -897,6 +898,90 @@ int main(int argc, char **argv) {
             Check(fits, "it fits on a screen of " + std::to_string(int(w)) + "x" + std::to_string(int(h)) + ", style " + std::to_string(which)); Check(apart, "no words over each other");
         }
         g_typed = {"buymenu_color", "0", "255", "255"}; g_commands.at("buymenu_color")(); Check(Var("buymenu_green")->value == 255, "buymenu_color sets all three"); g_commands.at("buymenu_reset")(); Check(Var("buymenu_green")->value == 176 && !Var("buymenu_style")->value, "buymenu_reset goes back to the game's own");
+    }
+
+    // The list of your weapons.
+    {
+        namespace wl = weapon_list;
+        const auto normal_ = [&] { for (const char *n : wl::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto have = [&](const char *name, int ammo, int most, int slot, int place, int id, int flags = 0) {
+            std::vector<int> w(name, name + strlen(name)); for (int b : {0, ammo, most, 255, 255, slot, place, id, flags}) w.push_back(b);
+            Send("WeaponList", w); me.iWeaponBits |= 1 << id;
+        };
+        const auto press = [&](const char *command) { Check(g_commands.count(command) != 0, std::string("the game has the command ") + command); if (g_commands.count(command)) g_commands.at(command)(); };
+        const auto frozen = [&] { g_now -= .02f; return redraw(); };
+        const auto differs = [&](const Pixels &x, const Pixels &y) {
+            std::array<int, 4> r{W, H, 0, 0};
+            for (int j = 0; j < H; j++) for (int i = 0; i < W; i++) if (memcmp(&x[(size_t(H - 1 - j) * W + i) * 3], &y[(size_t(H - 1 - j) * W + i) * 3], 3)) r = {std::min(r[0], i), std::min(r[1], j), std::max(r[2], i + 1), std::max(r[3], j + 1)};
+            return r;
+        };
+        const auto print = [](const char *what, const std::array<int, 4> &r) { printf("  %-12s %d %d %d %d\n", what, r[0], r[1], r[2], r[3]); };
+        const auto text = [](const std::array<int, 4> &r) { return std::to_string(r[0]) + " " + std::to_string(r[1]) + " " + std::to_string(r[2]) + " " + std::to_string(r[3]); };
+        const auto wait = [&] { for (int i = 0; i < 60; i++) { g_now += .5f; redraw(); } };
+        for (const char *n : hud::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal();
+        g_commands.at("messages_reset")(); g_commands.at("killfeed_reset")(); g_commands.at("damage_reset")();
+        Send("HideWeapon", {0}); Send("Health", {100}); me.iWeaponBits = 1u << 31; redraw(); Send("ResetHUD", {}); redraw();
+        have("weapon_m4a1", 4, 90, 0, 6, 22); have("weapon_awp", 5, 30, 0, 2, 18); have("weapon_usp", 6, 100, 1, 4, 16); have("weapon_deagle", 8, 35, 1, 1, 26);
+        have("weapon_knife", 255, 255, 2, 1, 29); have("weapon_hegrenade", 12, 1, 3, 1, 4, 24); have("weapon_flashbang", 11, 2, 3, 2, 25, 24); have("weapon_smokegrenade", 13, 1, 3, 3, 9, 24); have("weapon_c4", 14, 1, 4, 3, 6, 24);
+        for (const auto &kind : {std::pair{4, 90}, {5, 0}, {6, 24}, {8, 35}, {12, 1}, {11, 2}, {13, 1}, {14, 1}}) Send("AmmoX", {kind.first, kind.second});
+        Send("CurWeapon", {0, 18, 0}); Send("CurWeapon", {0, 16, 12}); Send("CurWeapon", {0, 26, 7}); Send("CurWeapon", {1, 22, 30});
+        Var("hud_fastswitch")->value = 0; normal_(); wait();
+        const Pixels none = frozen();
+        press("slot1"); redraw(); const Pixels game = frozen(); save("wl_game", game); const auto place = differs(none, game); print("the game's", place);
+        Check(place[2] > place[0] && place[1] >= 8 && place[1] < 14, "the game shows its list at the top, " + text(place));
+
+        // The game's own, changed.
+        set("weapons_red", 254); const Pixels same = frozen(); int most = 0; for (size_t i = 0; i < game.size(); i++) most = std::max(most, abs(game[i] - same[i]));
+        Check(most <= 6, "held back and drawn again, it looks the same, off by " + std::to_string(most)); normal_();
+        set("weapons_x", 100); const auto right = differs(none, frozen()); print("right", right); Check(right[2] <= W && right[2] > W - 60 && right[0] > place[0] && right[1] == place[1], "it moves to the right, " + text(right)); normal_();
+        set("weapons_y", 100); const auto low = differs(none, frozen()); print("bottom", low); Check(low[3] <= H && low[1] > H / 3 && low[0] == place[0], "and down, " + text(low)); normal_();
+        set("weapons_scale", 1.5f); const Pixels bigPicture = frozen(); const auto big = differs(none, bigPicture); print("bigger", big); save("wl_game_big", bigPicture); Check(big[2] <= W && big[3] <= H && big[3] - big[1] > (place[3] - place[1]) * 1.3f, "it gets bigger, " + text(big)); normal_();
+        set("weapons_red", 0); set("weapons_green", 200); set("weapons_blue", 255); set("weapons_x", 50); const Pixels blue = frozen(); save("wl_game_blue", blue); Check(differs(none, blue)[2] <= W, "it gets a colour"); normal_();
+        Check(frozen() == game, "back to normal it is exactly the game's again");
+        std::array<int, 4> boxes[3]; set("weapons_x", 100); int at = 0; for (const char *key : {"slot1", "slot2", "slot5"}) { press(key); redraw(); boxes[at++] = differs(none, frozen()); }
+        Check(abs(boxes[0][0] - boxes[1][0]) <= 1 && abs(boxes[1][0] - boxes[2][0]) <= 1, "choosing another weapon does not move the list, " + std::to_string(boxes[0][0]) + " " + std::to_string(boxes[1][0]) + " " + std::to_string(boxes[2][0])); normal_();
+        press("cancelselect"); redraw(); Check(frozen() == none, "and it goes away when the game's does");
+
+        for (int style = 1; style <= 2; style++) {
+            const std::string n = style == 1 ? "csgo" : "cs2";
+            normal_(); set("weapons_style", static_cast<float>(style)); wait();
+            Check(frozen() == none, "the " + n + " list is not there when you do nothing");
+            press("slot1"); redraw(); const Pixels one = frozen(); save(("wl_" + n).c_str(), one); auto r = differs(none, one); print(n.c_str(), r);
+            Check(r[2] > W - 40 && r[3] < H - 40 && r[1] > H / 5 && r[0] > W / 3, "choosing shows it at the right side, and nothing at the top, " + text(r));
+            press("slot1"); redraw(); const Pixels two = frozen(); save(("wl_" + n + "_next").c_str(), two); Check(two != one, "the next weapon in the same slot is lit");
+            press("slot4"); redraw(); const Pixels nades = frozen(); save(("wl_" + n + "_nades").c_str(), nades); Check(nades != two, "and a grenade");
+            press("cancelselect"); wait(); Check(frozen() == none, "it goes away after you cancel");
+            Var("hud_fastswitch")->value = 1; press("invnext"); redraw(); Send("CurWeapon", {1, 16, 12}); redraw(); r = differs(none, frozen());
+            Check(r[2] > W - 40, "a fast switch shows it too, " + text(r)); g_now += 1; redraw(); Check(differs(none, frozen())[2] > 0, "still there after a second"); g_now += 3; redraw();
+            set("weapons_style", 0); const Pixels gone = frozen(); set("weapons_style", static_cast<float>(style)); Check(frozen() == gone, "and gone after two");
+            Send("CurWeapon", {1, 16, 11}); redraw(); set("weapons_style", 0); const Pixels shot = frozen(); set("weapons_style", static_cast<float>(style)); Check(frozen() == shot, "shooting does not show it");
+            set("weapons_always", 1); redraw(); const Pixels always = frozen(); Check(always != shot, "weapons_always keeps it");
+            save(("wl_" + n + "_always").c_str(), always);
+            Send("HideWeapon", {1}); redraw(); const Pixels hidden = frozen(); set("weapons_style", 0); Check(frozen() == hidden, "but not when the server hides your weapons"); set("weapons_style", static_cast<float>(style)); Send("HideWeapon", {0});
+            Var("hud_draw")->value = 0; const Pixels off = frozen(); set("weapons_style", 0); Check(frozen() == off, "nor with hud_draw 0"); Var("hud_draw")->value = 1; set("weapons_style", static_cast<float>(style));
+            const int owned = me.iWeaponBits; me.iWeaponBits = 1u << 31; redraw(); const Pixels bare = frozen(); set("weapons_style", 0); Check(frozen() == bare, "nor without weapons"); me.iWeaponBits = owned; set("weapons_style", static_cast<float>(style));
+            set("weapons_x", 0); set("weapons_y", 50); set("weapons_red", 0); set("weapons_green", 200); set("weapons_blue", 255); redraw(); save(("wl_" + n + "_left").c_str(), frozen());
+            Check(glGetError() == 0, "no drawing errors"); glGetIntegerv(GL_MATRIX_MODE, &mode); Check(mode == GL_MODELVIEW && !glIsEnabled(GL_BLEND) && !glIsEnabled(GL_TEXTURE_2D), "the game's drawing state is put back");
+            set("weapons_x", 8); set("weapons_y", 0); LARGE_INTEGER from, to, second; QueryPerformanceFrequency(&second); redraw(); QueryPerformanceCounter(&from); for (int i = 0; i < 1000; i++) { weapon_list::BeforeRedraw(); weapon_list::AfterRedraw(false); } glFinish(); QueryPerformanceCounter(&to); printf("the %s list: %.4f ms per frame\n", n.c_str(), (to.QuadPart - from.QuadPart) * 1000. / second.QuadPart / 1000);
+            Var("hud_fastswitch")->value = 0; Send("CurWeapon", {1, 22, 30}); wait();
+            // What you just picked up comes in from the same side.
+            g_commands.at("weapons_reset")(); set("weapons_style", static_cast<float>(style)); redraw(); const Pixels before_ = frozen();
+            Send("WeapPickup", {22}); redraw(); r = differs(before_, frozen()); Check(r[2] > W - 20, "a weapon you pick up is shown by the game, " + text(r));
+            set("weapons_always", 1); redraw(); const Pixels once = frozen(); wait(); redraw(); r = differs(once, frozen()); Check(r[2] <= r[0], "or it is just in the list, if that is there, " + text(r));
+            Send("AmmoPickup", {4, 30}); redraw(); save(("wl_" + n + "_pickup").c_str(), frozen()); const auto beside = differs(once, frozen()); Check(beside[2] > W - 30, "ammo you pick up is next to the list, " + text(beside)); wait(); Check(frozen() == once, "and the list goes back after it");
+            normal_(); wait();
+        }
+        // It fits on every screen, wherever it is.
+        const wl::Size size = [](const std::string &w) { return w == "hegrenade" || w == "flashbang" || w == "smokegrenade" ? std::pair{10.f, 14.f} : std::pair{48.f, 14.f}; };
+        std::vector<wl::Item> mine; for (const char *w : {"awp", "m4a1"}) mine.push_back({w, 0}); for (const char *w : {"deagle", "elite"}) mine.push_back({w, 1}); mine.push_back({"knife", 2}); mine.push_back({"hegrenade", 3, true}); mine.push_back({"flashbang", 3, false, false, 2}); mine.push_back({"smokegrenade", 3}); mine.push_back({"c4", 4});
+        for (const auto [w, h] : {std::pair{640.f, 480.f}, {800.f, 600.f}, {1024.f, 768.f}, {1280.f, 1024.f}, {1920.f, 1080.f}, {2560.f, 1440.f}, {3440.f, 1440.f}}) for (int which = 1; which < 3; which++) for (float scale : {.5f, 1.f, 1.5f}) for (float x : {-1.f, 0.f, .5f, 1.f}) for (float y : {-1.f, 0.f, 1.f}) {
+            wl::Look look{}; look.style = which; look.x = x; look.y = y; look.scale = scale; look.background = .4f; const wl::Arranged l = wl::Arrange(look, mine, size, w, h);
+            bool fits = true; for (const wl::Piece &p : l.pieces) fits = fits && p.x >= -1 && p.y >= -1 && p.x + p.w <= w + 1 && p.y + p.h <= h + 1;
+            Check(fits, "it fits on " + std::to_string(int(w)) + "x" + std::to_string(int(h)) + ", style " + std::to_string(which) + ", size " + std::to_string(scale) + ", at " + std::to_string(x) + " " + std::to_string(y));
+            bool apart = true; for (size_t i = 0; i < l.pieces.size(); i++) for (size_t j = i + 1; j < l.pieces.size(); j++) { const auto &p = l.pieces[i], &q = l.pieces[j]; if (p.what != wl::Piece::kStrip && q.what != wl::Piece::kStrip && p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1) apart = false; }
+            Check(apart, "nothing over each other");
+        }
+        g_typed = {"weapons_color", "0", "255", "250"}; g_commands.at("weapons_color")(); Check(Var("weapons_blue")->value == 250, "weapons_color sets all three"); g_commands.at("weapons_reset")(); Check(Var("weapons_green")->value == 160 && !Var("weapons_style")->value, "weapons_reset goes back to the game's own");
     }
 
     printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, cost);

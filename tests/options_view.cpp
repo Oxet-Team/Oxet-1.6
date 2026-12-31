@@ -393,7 +393,11 @@ int main(int argc, char **argv) {
     slide("damage_scale", 1); slide("damage_distance", 1); pick("damage_style", 0); Check(example("example_hits_back") == marks, "and back to the game's own");
     pick("OxetHudPart", 7); const auto message = example("example_message"); Check(message != marks && seen("messages_x") && seen("messages_blue") && !seen("damage_scale"), "round messages have their own sliders");
     slide("messages_scale", 2); slide("messages_y", 10); slide("messages_background", 140); slide("messages_blue", 200); Check(example("example_message2") != message, "and the example follows them");
-    slide("messages_scale", 1); slide("messages_y", 35); slide("messages_background", 0); slide("messages_blue", 30); pick("OxetHudPart", 0); pick("hud_style", 1); Check(example("example_hud_back") == oxetBefore, "the HUD is as before");
+    slide("messages_scale", 1); slide("messages_y", 35); slide("messages_background", 0); slide("messages_blue", 30);
+    pick("OxetHudPart", 8); const auto weapons = example("example_weapons"); Check(weapons != message && seen("weapons_x") && seen("weapons_red") && !seen("messages_x") && !seen("weapons_time") && !seen("weapons_always"), "the weapon list has its own sliders");
+    slide("weapons_x", 60); slide("weapons_scale", 1.4f); slide("weapons_red", 80); Check(example("example_weapons_moved") != weapons, "and the example follows them"); slide("weapons_x", 8); slide("weapons_scale", 1); slide("weapons_red", 255); Check(example("example_weapons_back") == weapons, "and goes back");
+    pick("weapons_style", 1); const auto likeCsgo = example("example_weapons_csgo"); Check(likeCsgo != weapons && seen("weapons_time") && seen("weapons_always") && seen("weapons_background"), "like CS:GO, with more to change"); pick("weapons_style", 2); Check(example("example_weapons_cs2") != likeCsgo, "and like CS2"); pick("weapons_style", 0);
+    pick("OxetHudPart", 0); pick("hud_style", 1); Check(example("example_hud_back") == oxetBefore, "the HUD is as before");
     // The killfeed: one list chooses what the colour sliders are for.
     Call(g_v->setTab, sections, 5);
     const auto feed = example("example_killfeed"); Check(seen("killfeed_ct_red") && !seen("killfeed_t_red") && !seen("killfeed_me_blue") && seen("killfeed_time"), "at first the colour sliders are for CT names");

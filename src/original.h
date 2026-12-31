@@ -24,6 +24,7 @@ extern HudInitFn DrawNormalTriangles;
 extern HudInitFn CreateEntities;
 extern HudInitFn HudShutdown;
 extern void (*TxferLocalOverrides)(entity_state_s *, const clientdata_s *);
+extern int (*UpdateClientData)(client_data_t *, float);
 extern int (*IsThirdPerson)();
 extern void (*ChatInputPosition)(int *, int *);
 extern int (*KeyEvent)(int, int, const char *);
