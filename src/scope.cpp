@@ -34,7 +34,7 @@ float Now(const char *name) { const Setting *s = Setting::Find(name); return s ?
 // It holds back the four lines and puts yours in their place, so the black still covers whatever is too long.
 using ColourFn = void(__thiscall *)(void *, int, int, int, int);
 using BoxFn = void(__thiscall *)(void *, int, int, int, int);
-constexpr int kColour = 8, kBox = 9, kSlots = 109;   // places in the list of functions of VGUI_Surface026
+constexpr int kColour = 8, kBox = 9, kSlots = 116;   // places in the list of functions of VGUI_Surface026. steam_legacy has 109, today's game 116
 void *g_surface;
 void **g_own;                                        // its own list, while ours is in its place
 struct { void *before, *slots[kSlots]; } g_table;    // the entry just before the first belongs to it too

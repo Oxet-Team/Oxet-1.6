@@ -496,15 +496,34 @@ Layout buymenu::Arrange(const Look &look, const State &now, float width, float h
 
 bool buymenu::ReadPicture(const rt::Loader &loader, const Item &item, Picture &out) {
     std::vector<uint8_t> f;
-    if (!item.picture || !loader(std::string("gfx/vgui/") + item.picture + ".tga", f) || f.size() < 18 || f[1] || f[2] != 2 || f[16] != 32) return false;
+    if (!item.picture || !loader(std::string("gfx/vgui/") + item.picture + ".tga", f) || f.size() < 18 || f[1] || (f[2] != 2 && f[2] != 10) || (f[16] != 32 && f[16] != 24)) return false;
     const int w = f[12] | f[13] << 8, h = f[14] | f[15] << 8;
-    const size_t start = 18 + f[0];
-    if (w < 1 || h < 1 || w > 1024 || h > 1024 || start + static_cast<size_t>(w) * h * 4 > f.size()) return false;
+    if (w < 1 || h < 1 || w > 1024 || h > 1024) return false;
+    // Valve's pictures are plain. Those in weapon packs are often packed: a count, then one colour to repeat or that many different ones.
+    const size_t bytes = f[16] / 8, all = static_cast<size_t>(w) * h;
+    std::vector<uint8_t> plain;
+    plain.reserve(all * 4);
+    for (size_t at = 18 + f[0], n = 0; n < all;) {
+        size_t count = all;
+        bool repeat = false;
+        if (f[2] == 10) {
+            if (at >= f.size()) return false;
+            repeat = f[at] & 128;
+            count = std::min<size_t>((f[at++] & 127) + 1, all - n);
+        }
+        if (at + (repeat ? 1 : count) * bytes > f.size()) return false;
+        for (size_t i = 0; i < count; i++) {
+            const uint8_t *in = &f[at + (repeat ? 0 : i * bytes)];
+            plain.insert(plain.end(), {in[0], in[1], in[2], bytes == 4 ? in[3] : uint8_t(255)});
+        }
+        at += (repeat ? 1 : count) * bytes;
+        n += count;
+    }
     out.width = w; out.height = h;
     out.pixels.resize(static_cast<size_t>(w) * h * 4);
     int left = w, top = h, right = 0, bottom = 0;
     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-        const uint8_t *in = &f[start + (static_cast<size_t>(f[17] & 32 ? y : h - 1 - y) * w + x) * 4];
+        const uint8_t *in = &plain[(static_cast<size_t>(f[17] & 32 ? y : h - 1 - y) * w + x) * 4];
         uint8_t *p = &out.pixels[(static_cast<size_t>(y) * w + x) * 4];
         const float a = in[3] / 255.f;
         // The game's pictures are nearly black, which is hard to see on a dark plate. So they get more light.

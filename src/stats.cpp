@@ -157,27 +157,41 @@ Choke stats::FindChoke(HMODULE engine) {
     };
     // The engine has a list of what a server can send: a number, a name, and the function for it. Choke is number 42.
     static constexpr char kName[] = "\0svc_choke";
-    static constexpr short kCode[] = {0xA1, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1, 0x23, 0xC1, 0x8D, 0x0C, 0xC0, 0xC1, 0xE1, 0x03, 0x2B, 0xC8, 0x8D, 0x0C, 0x49, 0x8D, 0x04, 0x48, 0x8D, 0x14, 0x80,
-                                      0xC7, 0x04, 0xD5, -1, -1, -1, -1, 1, 0, 0, 0, 0xC3};
-    constexpr DWORD kCodeSize = sizeof kCode / sizeof *kCode;
-    for (int i = 0; i < pe->FileHeader.NumberOfSections; i++) {
-        const DWORD filled = std::min(sections[i].SizeOfRawData, sections[i].Misc.VirtualSize);
-        if ((sections[i].Characteristics & IMAGE_SCN_CNT_CODE) || !(sections[i].Characteristics & IMAGE_SCN_MEM_WRITE) || filled < 64 || sections[i].VirtualAddress + filled > whole) continue;
-        const BYTE *start = file + sections[i].VirtualAddress, *end = start + filled;
-        const BYTE *name = std::search(start, end, kName, kName + sizeof kName);
-        if (name == end) continue;
-        const DWORD text = reinterpret_cast<DWORD>(name) + 1;
-        for (const DWORD *p = reinterpret_cast<const DWORD *>(start) + 1; reinterpret_cast<const BYTE *>(p + 2) <= end; p++) {
-            if (p[0] != text || p[-1] != 42 || !inside(p[1], kCodeSize, IMAGE_SCN_CNT_CODE)) continue;
-            const auto *code = reinterpret_cast<const BYTE *>(p[1]);
-            for (DWORD n = 0; n < kCodeSize; n++) if (kCode[n] >= 0 && code[n] != kCode[n]) return {};
+    // That function, in steam_legacy and in today's game. -1 is an address, which can be anything.
+    static constexpr short kOld[] = {0xA1, -1, -1, -1, -1, 0x8B, 0x0D, -1, -1, -1, -1, 0x23, 0xC1, 0x8D, 0x0C, 0xC0, 0xC1, 0xE1, 0x03, 0x2B, 0xC8, 0x8D, 0x0C, 0x49, 0x8D, 0x04, 0x48, 0x8D, 0x14, 0x80,
+                                     0xC7, 0x04, 0xD5, -1, -1, -1, -1, 1, 0, 0, 0, 0xC3};
+    static constexpr short kNew[] = {0xA1, -1, -1, -1, -1, 0x23, 0x05, -1, -1, -1, -1, 0x69, 0xC0, 0x18, 0x43, 0, 0, 0xC7, 0x80, -1, -1, -1, -1, 1, 0, 0, 0, 0xC3};
+    static constexpr struct { const short *code; DWORD size; int first, step; } kKnown[] = {{kOld, sizeof kOld / sizeof *kOld, 33, 17080}, {kNew, sizeof kNew / sizeof *kNew, 19, 17176}};
+    const auto check = [&](const BYTE *code) -> Choke {
+        for (const auto &known : kKnown) {
+            if (!inside(reinterpret_cast<DWORD>(code), known.size, IMAGE_SCN_CNT_CODE)) continue;
+            bool same = true;
+            for (DWORD n = 0; n < known.size && same; n++) same = known.code[n] < 0 || code[n] == known.code[n];
+            if (!same) continue;
             const auto number = [&](int at) { DWORD v; memcpy(&v, code + at, 4); return v; };
-            Choke found{reinterpret_cast<const int *>(number(1)), reinterpret_cast<const BYTE *>(number(33))};
-            const bool ok = inside(number(1), 4, IMAGE_SCN_MEM_WRITE) && inside(number(33), 63 * 17080 + 4, IMAGE_SCN_MEM_WRITE);   // there can be 64
-            return ok ? found : Choke{};
+            if (!inside(number(1), 4, IMAGE_SCN_MEM_WRITE) || !inside(number(known.first), 63 * known.step + 4, IMAGE_SCN_MEM_WRITE)) return {};   // there can be 64
+            return {reinterpret_cast<const int *>(number(1)), reinterpret_cast<const BYTE *>(number(known.first)), known.step};
         }
-    }
-    return {};
+        return {};
+    };
+    const auto each = [&](DWORD kind, const auto &look) {   // every part of the file with data in it
+        for (int i = 0; i < pe->FileHeader.NumberOfSections; i++) {
+            const DWORD filled = std::min(sections[i].SizeOfRawData, sections[i].Misc.VirtualSize);
+            if ((sections[i].Characteristics & IMAGE_SCN_CNT_CODE) || !(sections[i].Characteristics & kind) || filled < 64 || sections[i].VirtualAddress + filled > whole) continue;
+            look(file + sections[i].VirtualAddress, file + sections[i].VirtualAddress + filled);
+        }
+    };
+    DWORD text = 0;
+    each(IMAGE_SCN_MEM_READ, [&](const BYTE *start, const BYTE *end) {
+        // Not std::search: in here the compiler made it miss a name that is there.
+        for (const BYTE *p = start; !text && p + sizeof kName <= end; p++) if (p[1] == kName[1] && !memcmp(p, kName, sizeof kName)) text = reinterpret_cast<DWORD>(p) + 1;
+    });
+    Choke found;
+    if (text) each(IMAGE_SCN_MEM_WRITE, [&](const BYTE *start, const BYTE *end) {
+        for (const DWORD *p = reinterpret_cast<const DWORD *>(start) + 1; reinterpret_cast<const BYTE *>(p + 2) <= end && !found.mask; p++)
+            if (p[0] == text && p[-1] == 42) found = check(reinterpret_cast<const BYTE *>(p[1]));
+    });
+    return found;
 }
 
 int stats::Choke::Percent() const {
@@ -185,7 +199,7 @@ int stats::Choke::Percent() const {
     const int last = *mask;
     if (last < 0 || last > 63 || (last & (last + 1))) return -1;
     int choked = 0;
-    for (int i = 0; i <= last; i++) choked += *reinterpret_cast<const int *>(first + i * 17080) != 0;   // the size of all the engine remembers of one update
+    for (int i = 0; i <= last; i++) choked += *reinterpret_cast<const int *>(first + i * step) != 0;
     return choked * 100 / (last + 1);
 }
 

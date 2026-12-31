@@ -1,6 +1,6 @@
 // Runs Valve's own client file with a stand-in engine, lets Oxet's HUD read what it draws, checks every number and saves pictures.
 //   hud_view "C:\Program Files (x86)\Steam\steamapps\common\Half-Life" <output name> [width height] [setting=value ...]
-// It loads the game's real client_orig.dll and only works with the one from the steam_legacy version. Nothing in the game's folder is changed.
+// It loads the game's real client_orig.dll, and works with the one from steam_legacy and the one from today's game. Nothing in the game's folder is changed.
 #include "hud.h"
 #include "buymenu.h"
 #include "chat.h"
@@ -165,7 +165,7 @@ std::vector<Rect> g_rects;
 int g_rectInk[4];
 void __fastcall RectColour(void *, void *, int r, int g, int b, int a) { g_rectInk[0] = r; g_rectInk[1] = g; g_rectInk[2] = b; g_rectInk[3] = a; }
 void __fastcall FillRect_(void *, void *, int x0, int y0, int x1, int y1) { const int *c = g_rectInk; g_rects.push_back({x0, y0, x1, y1, c[0], c[1], c[2], c[3]}); FillBlend(x0, y0, x1 - x0, y1 - y0, c[0], c[1], c[2], c[3]); }
-void *g_surfaceTable[109], **g_surface = g_surfaceTable;
+void *g_surfaceTable[116], **g_surface = g_surfaceTable;
 void *Engine(const char *name, int *) { return strcmp(name, "VGUI_Surface026") ? nullptr : &g_surface; }
 using Factory = void *(*)(const char *, int *);
 Factory Load(const std::string &path) {
@@ -185,6 +185,20 @@ void Send(const char *name, const std::vector<int> &bytes) {
     if (g_hooks.count(name)) g_hooks[name](name, static_cast<int>(d.size()), d.data()); else Check(false, std::string("the game listens to ") + name);
 }
 }
+
+// Where things are in Valve's client_orig.dll, and in hw.dll for the last three.
+struct Version {
+    DWORD stamp;
+    const char *name;
+    DWORD start, viewport, quiet[3], card, windows, team, letters, fov, engine;
+    DWORD state, latency, loss, status;
+    const char *surface;
+};
+constexpr Version kVersions[] = {
+    {0x5F28CDE0, "steam_legacy", 0x26890, 0x10067C, {0x28140, 0x28150, 0x28160}, 0x13D5A8, 0x145558, 0x12F44A, 0x125648, 0x121588, 0x125CC0,
+     0x1059AE0, 0x16C9D0, 0x105DE10, 0x64940, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810"},
+    {0x657762F5, "today's game", 0x2E630, 0x1101DC, {0x2E3E0, 0x2E3D0, 0x2E4A0}, 0x12EA18, 0x139F58, 0x125802, 0x11BC60, 0x117BA0, 0x117920,
+     0x1408DE0, 0x32E5C8, 0x140E880, 0x1DAD60, "1000121144" "4431142221" "1021146114" "1122122212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "1112221133" "011810"}};
 
 int main(int argc, char **argv) {
     if (argc < 3) { puts("hud_view <Half-Life folder> <output name> [width height] [setting=value ...]"); return 2; }
@@ -207,7 +221,10 @@ int main(int argc, char **argv) {
     SetDllDirectoryA(g_game.c_str());
     auto *dll = reinterpret_cast<BYTE *>(LoadLibraryA((g_game + "/cstrike/cl_dlls/client_orig.dll").c_str()));
     if (!dll) { printf("client_orig.dll did not load, error %lu\n", GetLastError()); return 1; }
-    if (reinterpret_cast<const IMAGE_NT_HEADERS32 *>(dll + reinterpret_cast<const IMAGE_DOS_HEADER *>(dll)->e_lfanew)->FileHeader.TimeDateStamp != 0x5F28CDE0) { puts("a different version of the game"); return 1; }
+    const DWORD stamp = reinterpret_cast<const IMAGE_NT_HEADERS32 *>(dll + reinterpret_cast<const IMAGE_DOS_HEADER *>(dll)->e_lfanew)->FileHeader.TimeDateStamp; const Version *known = nullptr;
+    for (const Version &one : kVersions) if (one.stamp == stamp) known = &one;
+    if (!known) { puts("a version of the game this does not know"); return 1; }
+    const Version &v_ = *known; printf("%s\n", v_.name);
     const auto get = [&](const char *n) { return GetProcAddress(reinterpret_cast<HMODULE>(dll), n); };
 
     static cl_enginefunc_t engine;
@@ -266,7 +283,7 @@ int main(int argc, char **argv) {
     effects::HookSmoke();
 
     // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
-    FillTable(g_surfaceTable, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", std::make_index_sequence<109>{});
+    if (strlen(v_.surface) == 109) FillTable(g_surfaceTable, v_.surface, std::make_index_sequence<109>{}); else FillTable(g_surfaceTable, v_.surface, std::make_index_sequence<116>{});
     g_surfaceTable[32] = reinterpret_cast<void *>(ScreenSize);   // the killfeed's places depend on both
     g_surfaceTable[8] = reinterpret_cast<void *>(RectColour); g_surfaceTable[9] = reinterpret_cast<void *>(FillRect_);
     g_surfaceTable[62] = reinterpret_cast<void *>(LetterHeight); g_surfaceTable[63] = reinterpret_cast<void *>(LetterWidth);
@@ -276,13 +293,13 @@ int main(int argc, char **argv) {
     auto *fs = static_cast<IFileSystem *>(files("VFileSystem009", nullptr)); fs->Mount();
     fs->AddSearchPath((g_game + "\\cstrike").c_str(), "GAME"); fs->AddSearchPath((g_game + "\\valve").c_str(), "DEFAULTGAME"); fs->AddSearchPath((g_game + "\\platform").c_str(), "PLATFORM");
     Factory all[] = {Engine, vgui, files, menu};
-    reinterpret_cast<void(__fastcall *)(void *, void *, Factory *, int)>(dll + 0x26890)(dll + 0x10067C, nullptr, all, 4);
-    for (DWORD at : {0x28140, 0x28150, 0x28160}) { DWORD old; VirtualProtect(dll + at, 8, PAGE_EXECUTE_READWRITE, &old); memcpy(dll + at, "\x31\xC0\xC3", 3); }
-    *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
+    reinterpret_cast<void(__fastcall *)(void *, void *, Factory *, int)>(dll + v_.start)(dll + v_.viewport, nullptr, all, 4);
+    for (DWORD at : v_.quiet) { DWORD old; VirtualProtect(dll + at, 8, PAGE_EXECUTE_READWRITE, &old); memcpy(dll + at, "\x31\xC0\xC3", 3); }
+    *reinterpret_cast<void **>(dll + v_.card) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
     reinterpret_cast<void (*)()>(get("HUD_Init"))();
     reinterpret_cast<int (*)()>(get("HUD_VidInit"))();
-    void *&windows = *reinterpret_cast<void **>(dll + 0x145558);
-    windows = *reinterpret_cast<void **>(dll + 0x14555C) = nullptr;
+    void *&windows = *reinterpret_cast<void **>(dll + v_.windows);
+    windows = *reinterpret_cast<void **>(dll + v_.windows + 4) = nullptr;
     static void *quiet[100], **quietTable = quiet; for (void *&q : quiet) q = reinterpret_cast<void *>(&Quiet<0>);
     quiet[3] = reinterpret_cast<void *>(+[] { return 1; });   // "yes, text may be drawn now"
     quiet[5] = reinterpret_cast<void *>(&Quiet<0, int, int>);   // told about every death
@@ -387,12 +404,12 @@ int main(int argc, char **argv) {
     // A smoke grenade, set off by the game itself. A puff made by hand is not enough: the real ones carry another name.
     {
         const auto smoke = [&](const char *event, int burst, float x, float y, float z) {
-            *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[] { return 1; });   // "yes, a graphics card draws this"
+            *reinterpret_cast<void **>(dll + v_.card) = reinterpret_cast<void *>(+[] { return 1; });   // "yes, a graphics card draws this"
             event_args_t args{}; args.origin[0] = x; args.origin[1] = y; args.origin[2] = z; args.iparam1 = 4; args.iparam2 = burst;
             srand(5); g_streams = 0; for (TEMPENTITY &t : g_stream) t = {};
             Check(g_events.count(event) != 0, std::string("the game listens to ") + event); g_events[event](&args);
             g_puffs.clear(); for (int i = 0; i < 3; i++) { g_now += .1f; reinterpret_cast<void (*)()>(get("HUD_DrawTransparentTriangles"))(); }
-            *reinterpret_cast<void **>(dll + 0x13D5A8) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
+            *reinterpret_cast<void **>(dll + v_.card) = reinterpret_cast<void *>(+[]() -> void * { return nullptr; });
         };
         const char *const grenade = "events/createsmoke.sc";
         const auto grey = [](float r, float g, float b) { return r > 150 && r < 180 && fabsf(r - g) < 1 && fabsf(r - b) < 1; };
@@ -422,7 +439,7 @@ int main(int argc, char **argv) {
     const auto show = [](const char *what, const std::array<int, 4> &r) { printf("%s: %d to %d across, %d to %d down\n", what, r[0], r[2], r[1], r[3]); };
     // The killfeed: real deaths, sent to the game the way a server does.
     {
-        for (int i = 1; i <= 5; i++) *reinterpret_cast<short *>(dll + 0x12F44A + i * 116) = static_cast<short>(g_players[i].team);
+        for (int i = 1; i <= 5; i++) *reinterpret_cast<short *>(dll + v_.team + i * 116) = static_cast<short>(g_players[i].team);
         const auto kill = [&](int killer, int victim, bool head, const char *with) {
             std::vector<int> d{killer, victim, head}; for (const char *c = with; ; c++) { d.push_back(*c); if (!*c) break; }
             windows = &quietTable; Send("DeathMsg", d); windows = nullptr;
@@ -466,7 +483,7 @@ int main(int argc, char **argv) {
 
     // The chat: real messages, sent the way a server does.
     {
-        *reinterpret_cast<unsigned *>(dll + 0x125648) = 5;   // the game's letters. It got none, because there is no menu here
+        *reinterpret_cast<unsigned *>(dll + v_.letters) = 5;   // the game's letters. It got none, because there is no menu here
         Var("con_color", "255 180 30");
         const auto say = [&](int who, const std::string &format, const std::string &text) {
             std::vector<int> d{who}; for (const std::string &part : {format, std::string(), text, std::string(), std::string()}) { for (char c : part) d.push_back(static_cast<unsigned char>(c)); d.push_back(0); }
@@ -544,8 +561,8 @@ int main(int argc, char **argv) {
     g_commands.at("hud_reset")(); redraw(); Check(Var("hud_style")->value == 0 && g_lines == 1 && g_letters == 1, "hud_reset gives back the game's own");
     // The scope of a sniper rifle.
     {
-        int &fov = *reinterpret_cast<int *>(dll + 0x121588);
-        const auto card = [&](bool yes) { *reinterpret_cast<void **>(dll + 0x13D5A8) = yes ? reinterpret_cast<void *>(+[] { return 1; }) : reinterpret_cast<void *>(+[]() -> void * { return nullptr; }); };
+        int &fov = *reinterpret_cast<int *>(dll + v_.fov);
+        const auto card = [&](bool yes) { *reinterpret_cast<void **>(dll + v_.card) = yes ? reinterpret_cast<void *>(+[] { return 1; }) : reinterpret_cast<void *>(+[]() -> void * { return nullptr; }); };
         const auto normal_ = [&] { for (const char *n : scope::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
         const auto zoomIn = [&](int zoom) { Send("SetFOV", {zoom}); Send("CurWeapon", {1, 18, 10}); };
         const auto look = [&](int zoom) { zoomIn(zoom); const Pixels p = still(); const int seen = fov; Check(seen == zoom, "the zoom stays"); return p; };
@@ -608,15 +625,16 @@ int main(int argc, char **argv) {
             auto *file = reinterpret_cast<BYTE *>(LoadLibraryExA((g_game + name).c_str(), nullptr, DONT_RESOLVE_DLL_REFERENCES)); Check(file != nullptr, std::string("maps ") + name); if (!file) continue;
             const Choke c = FindChoke(reinterpret_cast<HMODULE>(file)); Check(c.mask && *c.mask == 63 && c.Percent() == 0, std::string("choke is found in ") + name); if (!c.mask) continue;
             // Let the engine's own function mark an update as choked, and see that Oxet notices. Its two other numbers: which update, and how many are kept.
-            BYTE *code = nullptr; for (BYTE *p = file + 0x1000; p < file + 0x110000 && !code; p++) if (*p == 0xA1 && *reinterpret_cast<const int **>(p + 1) == c.mask && p[41] == 0xC3 && p[30] == 0xC7 && p[31] == 4) code = p;
+            const bool old_ = c.step == 17080; const int size_ = old_ ? 42 : 28, one_ = size_ - 5;
+            BYTE *code = nullptr; for (BYTE *p = file + 0x1000; p < file + 0x2A0000 && !code; p++) if (*p == 0xA1 && *reinterpret_cast<const int **>(p + 1) == c.mask && p[size_ - 1] == 0xC3 && p[one_] == 1 && !memcmp(p + (old_ ? 30 : 17), old_ ? "\xC7\x04" : "\xC7\x80", 2)) code = p;
             Check(code != nullptr, "and its function"); if (!code) continue;
             int *update = *reinterpret_cast<int **>(code + 7); for (int i = 0; i < 16; i++) { *update = 1000 + i; reinterpret_cast<void (*)()>(code)(); }
             Check(c.Percent() == 25, "16 of 64 choked updates are 25%, " + std::to_string(c.Percent()));
-            DWORD old; VirtualProtect(code + 20, 1, PAGE_EXECUTE_READWRITE, &old); code[20] ^= 1; Check(!FindChoke(reinterpret_cast<HMODULE>(file)).mask, "one different byte, and it is left alone"); code[20] ^= 1;
+            DWORD old; VirtualProtect(code + one_, 1, PAGE_EXECUTE_READWRITE, &old); code[one_] ^= 2; Check(!FindChoke(reinterpret_cast<HMODULE>(file)).mask, "one different byte, and it is left alone"); code[one_] ^= 2;
             if (!strcmp(name, "\\hw.dll")) {
-                const auto at = [&](DWORD a) { return file + a - 0x1D00000; };
-                *reinterpret_cast<int *>(at(0x2D59AE0)) = 5; *reinterpret_cast<double *>(at(0x1E6C9D0)) = .035; *reinterpret_cast<float *>(at(0x2D5DE10)) = 3;
-                net_status_t s{}; reinterpret_cast<void (*)(net_status_t *)>(at(0x1D64940))(&s); Check(s.connected && s.latency == .035 && s.packet_loss == 3, "the engine answers with ping and loss");
+                const auto at = [&](DWORD a) { return file + a; };
+                *reinterpret_cast<int *>(at(v_.state)) = 5; *reinterpret_cast<double *>(at(v_.latency)) = .035; *reinterpret_cast<float *>(at(v_.loss)) = 3;
+                net_status_t s{}; reinterpret_cast<void (*)(net_status_t *)>(at(v_.status))(&s); Check(s.connected && s.latency == .035 && s.packet_loss == 3, "the engine answers with ping and loss");
             }
         }
         Check(!FindChoke(nullptr).mask && !FindChoke(GetModuleHandleA(nullptr)).mask, "in any other file nothing is found");
@@ -655,7 +673,7 @@ int main(int argc, char **argv) {
         using State = buymenu::State; using Look = buymenu::Look; using Layout = buymenu::Layout;
         static std::vector<std::string> sent; static std::vector<int> opened; static float view[3];
         engine.pfnServerCmd = [](char *c) { sent.push_back(c); return 1; };
-        *reinterpret_cast<void **>(dll + 0x125D0C) = reinterpret_cast<void *>(engine.pfnServerCmd);   // the game made its own copy of the list at the start
+        *reinterpret_cast<void **>(dll + v_.engine + offsetof(cl_enginefunc_t, pfnServerCmd)) = reinterpret_cast<void *>(engine.pfnServerCmd);   // the game made its own copy of the list at the start
         quiet[13] = reinterpret_cast<void *>(static_cast<void(__fastcall *)(void *, void *, int)>([](void *, void *, int which) { opened.push_back(which); }));
         const auto icon = [&](int on) { std::vector<int> m{on}; for (const char *c = "buyzone"; *c; c++) m.push_back(*c); for (int v : {0, 0, 160, 0}) m.push_back(v); Send("StatusIcon", m); };
         const auto team = [&](const char *name) { std::vector<int> m{1}; for (const char *c = name; *c; c++) m.push_back(*c); m.push_back(0); Send("TeamInfo", m); };
@@ -737,10 +755,27 @@ int main(int argc, char **argv) {
         // The game's own function for moving, with the key for turning held down.
         {
             const auto at = [&](DWORD place, void *to) { *reinterpret_cast<void **>(dll + place) = to; };
-            at(0x125D48, reinterpret_cast<void *>(engine.GetViewAngles)); at(0x125D4C, reinterpret_cast<void *>(engine.SetViewAngles));
+            at(v_.engine + offsetof(cl_enginefunc_t, GetViewAngles), reinterpret_cast<void *>(engine.GetViewAngles)); at(v_.engine + offsetof(cl_enginefunc_t, SetViewAngles), reinterpret_cast<void *>(engine.SetViewAngles));
             const auto move = [&] { usercmd_s c{}; BeforeMove(1); windows = &quietTable; reinterpret_cast<void (*)(float, usercmd_s *, int)>(get("CL_CreateMove"))(.05f, &c, 1); windows = nullptr; AfterMove(&c); return c; };
             view[0] = 10; view[1] = 50; view[2] = 0; g_typed = {"+left", "65"}; if (g_commands.count("+left")) g_commands.at("+left")(); set("buymenu_style", 3);
             const usercmd_s c1 = move(); const float turned = view[1]; Check(turned > 50.5f && c1.viewangles[1] == turned, "the game's own function turns the view, " + std::to_string(turned)); buy(); const usercmd_s c2 = move(); Check(view[1] == turned && c2.viewangles[1] == turned && view[0] == c1.viewangles[0], "and with the menu open it stays where it was"); close(); g_typed = {"-left", "65"}; g_commands.at("-left")();
+        }
+        // Pictures: Valve's simple ones, and the packed ones that weapon packs have.
+        {
+            std::vector<uint8_t> file; const Item &item = Items().front(); buymenu::Picture plain, packed, noAlpha;
+            const rt::Loader give = [&](const std::string &, std::vector<uint8_t> &out) { out = file; return true; };
+            const auto head = [&](int kind, int bits) { file.assign(18, 0); file[2] = uint8_t(kind); file[12] = 40; file[14] = 3; file[16] = uint8_t(bits); file[17] = 32; };
+            const auto dot = [&](int x, bool alpha) { const int v = x < 25 ? 9 : x; for (int c : {v, v + 1, v + 2}) file.push_back(uint8_t(c)); if (alpha) file.push_back(uint8_t(x < 25 ? 200 : 255)); };
+            head(2, 32); for (int y = 0; y < 3; y++) for (int x = 0; x < 40; x++) dot(x, true);
+            Check(ReadPicture(give, item, plain) && plain.width == 40 && plain.height == 3, "a plain picture is read");
+            head(10, 32); for (int y = 0; y < 3; y++) { file.push_back(128 | 24); dot(0, true); file.push_back(14); for (int x = 25; x < 40; x++) dot(x, true); }
+            Check(ReadPicture(give, item, packed) && packed.pixels == plain.pixels, "and a packed one gives the same");
+            file.resize(file.size() - 5); Check(!ReadPicture(give, item, packed), "half a packed picture is refused"); file.resize(18); Check(!ReadPicture(give, item, packed), "an empty one too");
+            head(10, 32); for (int i = 0; i < 9; i++) { file.push_back(255); dot(0, true); } Check(ReadPicture(give, item, packed) && packed.pixels.size() == 480, "one that goes on too long stops at the end");
+            head(2, 24); for (int i = 0; i < 120; i++) dot(i % 40, false); Check(ReadPicture(give, item, noAlpha) && noAlpha.pixels[3] == 255, "one without see-through parts is solid");
+            int read = 0, all_ = 0; const rt::Loader disk = [](const std::string &name, std::vector<uint8_t> &out) { std::ifstream in(g_game + "/cstrike/" + name, std::ios::binary); out.assign(std::istreambuf_iterator<char>(in), {}); return !out.empty(); };
+            for (const Item &one : Items()) if (one.picture) { all_++; buymenu::Picture p; if (ReadPicture(disk, one, p)) read++; else printf("  no picture for %s\n", one.picture); }
+            Check(read == all_, "every picture in the game's folder is read, " + std::to_string(read) + " of " + std::to_string(all_));
         }
         // It fits on every screen, at every size, and nothing overlaps.
         for (const auto [w, h] : {std::pair{640.f, 480.f}, {800.f, 600.f}, {1024.f, 768.f}, {1280.f, 1024.f}, {1920.f, 1080.f}, {2560.f, 1440.f}, {3440.f, 1440.f}}) for (int which = 1; which < 4; which++) for (float scale : {.6f, 1.f, 1.5f}) for (int g = -1; g < static_cast<int>(which == 1 ? 8 : which == 2 ? 6 : 5); g++) for (bool ct : {false, true}) {

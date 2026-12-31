@@ -27,14 +27,15 @@ struct Point { float x, y; };
 
 struct Canvas {
     uint8_t *pixels;
-    int width, height;
+    int width, height, stride;   // stride is how many pixels a row has in memory
+    void Clear(int x, int y) { memset(pixels + (static_cast<size_t>(y) * stride + x) * 4, 0, 4); }   // see-through
     void Put(int x, int y, Colour c) {
         if (x < 0 || y < 0 || x >= width || y >= height) return;
-        uint8_t *p = pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4;
+        uint8_t *p = pixels + (static_cast<size_t>(y) * stride + x) * 4;
         p[0] = static_cast<uint8_t>(std::clamp(c.r, 0.f, 255.f)); p[1] = static_cast<uint8_t>(std::clamp(c.g, 0.f, 255.f)); p[2] = static_cast<uint8_t>(std::clamp(c.b, 0.f, 255.f)); p[3] = 255;
     }
-    bool Shows(int x, int y) const { return pixels[(static_cast<size_t>(y) * preview::kWide + x) * 4 + 3] != 0; }   // false in the space between two pictures
-    Colour Get(int x, int y) const { const uint8_t *p = pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4; return {float(p[0]), float(p[1]), float(p[2])}; }
+    bool Shows(int x, int y) const { return pixels[(static_cast<size_t>(y) * stride + x) * 4 + 3] != 0; }   // false in the space between two pictures
+    Colour Get(int x, int y) const { const uint8_t *p = pixels + (static_cast<size_t>(y) * stride + x) * 4; return {float(p[0]), float(p[1]), float(p[2])}; }
 };
 
 // A place to look at: sky, a brick wall and sand. x and y go from -1 to 1 across the width, turned is in degrees.
@@ -81,7 +82,7 @@ void DrawScope(Canvas &to, int screenHeight, const preview::Value &value) {
     for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         if (y < tall) to.Put(x, y, Scene((x * 2.f - to.width) / to.width * kZoom, (y * 2.f - tall) / to.width * kZoom, 0));
         else if (y >= below) to.Put(x, y, Scene((x * 2.f - to.width) / to.width * kZoom * .3f, ((y - below) * 2.f - kClose) / to.width * kZoom * .3f, 0));
-        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        else to.Clear(x, y);
     }
     lines(floorf(cx), floorf(cy), small, 0, tall);
     for (int y = 0; y < tall; y++) for (int x = 0; x < to.width; x++) {   // the black around it, over the ends of the lines
@@ -410,7 +411,7 @@ void DrawRadar(Canvas &to, int screenWidth, int screenHeight, const preview::Val
             const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
             to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
         }
-        else { uint8_t *p = to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4; memset(p, 0, 4); }   // see-through
+        else to.Clear(x, y);
     }
     const float small = static_cast<float>(wide) / screenWidth;
     if (value("radar_style") < .5f) {
@@ -522,7 +523,7 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
             to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
         }
         else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
-        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        else to.Clear(x, y);
     }
     const int chosen = std::clamp(static_cast<int>(value("OxetHudPart")) - 1, 0, hud::kParts - 1);
     const hud::Look look = hud::ReadLook(value);
@@ -568,7 +569,7 @@ void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::
             to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
         }
         else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
-        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        else to.Clear(x, y);
     }
 
     const killfeed::Look look = killfeed::ReadLook(value);
@@ -665,7 +666,7 @@ TwoViews DrawTwoViews(Canvas &to, float W, float H, int close) {
             to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
         }
         else if (y >= below && y < below + close) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / close, 0));
-        else memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        else to.Clear(x, y);
     }
     return {small, left, below};
 }
@@ -824,7 +825,7 @@ void DrawEffects(Canvas &to, const preview::Value &value) {
     const int tall = (to.height - space) / 2, below = tall + space;
     for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         const int down = y < tall ? y : y - below;
-        if (down < 0) memset(to.pixels + (static_cast<size_t>(y) * preview::kWide + x) * 4, 0, 4);   // see-through
+        if (down < 0) to.Clear(x, y);
         else to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (down * 2.f - tall) / to.width, 0));
     }
     const Colour smoke{value("smoke_red"), value("smoke_green"), value("smoke_blue")}, flash{value("flash_red"), value("flash_green"), value("flash_blue")};
@@ -875,10 +876,14 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
         g_lastMoves[0] = now[4]; g_lastMoves[1] = now[5];
     }
     const bool moves = kind == Kind::Crosshair ? now[0] >= 1.5f : kind == Kind::Radar ? now[0] >= .5f : kind == Kind::Viewmodel && g_drawnAt < g_moveUntil;
-    const bool same = g_drawnKind == k && !out.pixels.empty() && now == g_drawn;
+    int wide = 512, tall = 256;   // sizes every graphics card can take
+    while (wide < width && wide < 2048) wide *= 2;
+    while (tall < height && tall < 2048) tall *= 2;
+    const bool same = g_drawnKind == k && out.wide == wide && out.tall == tall && !out.pixels.empty() && now == g_drawn;
     if (same && (!moves || (seconds - g_drawnAt < .033 && seconds >= g_drawnAt))) return;
-    out.pixels.resize(static_cast<size_t>(kWide) * kTall * 4);
-    Canvas to{out.pixels.data(), std::min(width, kWide), std::min(height, kTall)};
+    out.wide = wide; out.tall = tall;
+    out.pixels.resize(static_cast<size_t>(wide) * tall * 4);
+    Canvas to{out.pixels.data(), std::min(width, wide), std::min(height, tall), wide};
     switch (kind) {
     case Kind::Crosshair: DrawCrosshair(to, screenHeight, value, seconds); break;
     case Kind::Viewmodel: DrawViewmodel(to, value, seconds); break;

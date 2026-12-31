@@ -11,7 +11,7 @@
 
 ## Install
 
-You need Counter-Strike 1.6 on Steam, on Windows, in its `steam_legacy` version. To choose that version, right-click the game in Steam, open **Properties**, then **Betas**, and pick `steam_legacy`.
+You need Counter-Strike 1.6 on Steam, on Windows. Both the current version and the older `steam_legacy` version work, with the same file.
 
 1. **Download** `client.dll` from the [latest release](https://github.com/Oxet-Team/Oxet-1.6/releases/latest).
 2. **Close the game** and open its `cl_dlls` folder. It is normally here:
@@ -81,9 +81,10 @@ The game now has its original file back. You can then take `-insecure` out of th
 
 ## If something does not work
 
-- **There is no Oxet tab in Options.** The tab needs the `steam_legacy` version of the game. If you have it, check that the `client.dll` in the `cl_dlls` folder is Oxet's and not the game's.
+- **There is no Oxet tab in Options.** Check that the `client.dll` in the `cl_dlls` folder is Oxet's and not the game's. If Valve has just updated the game, the tab stays away until Oxet knows the new version. The [console commands](COMMANDS.md) still work.
 - **A message says `client_orig.dll` is missing.** That is the game's own `client.dll`, renamed in step 3. If you no longer have it, delete Oxet's `client.dll`, let Steam verify the game files, and install again.
-- **Oxet is gone after Steam updated or repaired the game.** Steam put its own `client.dll` back. Delete the old `client_orig.dll`, then install Oxet again from step 3.
+- **Oxet is gone after Steam updated or repaired the game, or after you changed its version.** Steam put its own `client.dll` back. Delete the old `client_orig.dll`, then install Oxet again from step 3.
+- **A message says `client_orig.dll` is from another version of the game.** Delete both `client.dll` and `client_orig.dll`, let Steam verify the game files, and install again.
 - **The radar, HUD or viewmodel size does not change.** These need the game's OpenGL mode. Choose it in Options, under Video.
 - **Inspect does nothing.** The game's own weapons have no inspect animation. You need a weapon skin that has one.
 
@@ -91,7 +92,7 @@ For anything else, [open an issue](https://github.com/Oxet-Team/Oxet-1.6/issues)
 
 ## Where it stands
 
-This is version 0.17.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
+This is version 0.18.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
 
 ## For developers
 

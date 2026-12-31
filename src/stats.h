@@ -48,6 +48,7 @@ private:
 struct Choke {
     const int *mask = nullptr;            // the engine remembers this many updates, minus one
     const BYTE *first = nullptr;          // whether the first of them was choked
+    int step = 0;                         // from one to the next: the size of all it remembers of one
     int Percent() const;                  // -1 is not known
 };
 Choke FindChoke(HMODULE engine);

@@ -30,7 +30,9 @@ if ($Remove) {
 if (-not (Test-Path -LiteralPath $Oxet) -or -not (Test-Oxet $Oxet)) { throw "Oxet has not been built yet: $Oxet" }
 if (-not $installed) {
     # After Steam repairs the game, client.dll is Valve's again and our backup is the same file.
-    $same = (Test-Path -LiteralPath $original) -and (Get-FileHash -LiteralPath $original).Hash -eq (Get-FileHash -LiteralPath $client).Hash
+    # After you change the version of the game in Steam, our backup is Valve's file from the other version. Steam can always give it back.
+    $valve = 'EF7A0F40989CB79BA95D40F528534DA36866892EE871147CA82E133B7A5EDC3D', 'B434B1C09B10B011BE6C42E4154955DA0C3CA46E95746988EBEA1AA316A2A9F2'
+    $same = (Test-Path -LiteralPath $original) -and (Get-FileHash -LiteralPath $original).Hash -in ($valve + (Get-FileHash -LiteralPath $client).Hash)
     if ((Test-Path -LiteralPath $original) -and -not $same) { throw 'A client_orig.dll from another mod is already here. Start from a clean copy of the game. Nothing was changed.' }
     Move-Item -LiteralPath $client -Destination $original -Force
 }

@@ -9,8 +9,7 @@
 
 namespace preview {
 enum class Kind { Crosshair, Viewmodel, Radar, Hud, Effects, Killfeed, Stats, Chat, BuyMenu };
-constexpr int kWide = 512, kTall = 256;   // sizes every graphics card can take
-struct Picture { std::vector<uint8_t> pixels; };   // RGBA, kWide by kTall. The example is in its top left corner
+struct Picture { std::vector<uint8_t> pixels; int wide = 0, tall = 0; };   // RGBA. The example is in its top left corner, the rest is empty
 using Value = std::function<float(const char *setting)>;   // what the player has chosen in the tab, saved or not
 
 void SetEngine(const cl_enginefunc_t *engine);

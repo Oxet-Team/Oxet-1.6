@@ -6,7 +6,7 @@ Oxet is a `client.dll` that loads the game's own one, renamed `client_orig.dll`,
 
 ## Part by part
 
-- **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
+- **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. Oxet knows two exact versions of the menu, the current one and the one in `steam_legacy`. With any other version there is no tab, and the console commands still work.
 - **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair, HUD, killfeed, chat and buy menu examples use the same code as the real ones.
 - **Inspect:** many weapon skins have an inspect animation the game never plays. Oxet finds it by its name in the skin's file and asks the engine to play it, on your screen only. The game's idle animation waits until it is over. Everything else the weapon does ends it at once.
 - **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
@@ -15,7 +15,7 @@ Oxet is a `client.dll` that loads the game's own one, renamed `client_orig.dll`,
 - **Your own HUD:** the game draws health, armor, ammo, money and the timer as small number pictures. Oxet reads the numbers off those pictures as they are drawn, leaves them out, and draws its own. So it knows nothing the game would not show, and what the game hides stays hidden. If you change the game's own numbers instead, Oxet holds back the parts you changed and has the engine draw the same pictures again in their new place, size and color.
 - **Killfeed:** if you change it, Oxet catches the names and weapons the game draws there and draws them again in their new place, size and color. It knows which kills are yours from the same message the server sends to every player.
 - **Chat:** the game draws it letter by letter. If you change it, Oxet catches those letters and draws them again in their new place, size and color. Messages the game does not draw never reach Oxet.
-- **Buy menu:** Oxet takes over the `buy` command, makes the same two checks as the game (in the buy zone, alive) and sends the server the same commands the game's buttons send. The pictures are the game's own. While the wheel or the columns are open, what the mouse would have turned moves the pointer instead.
+- **Buy menu:** Oxet takes over the `buy` command, makes the same two checks as the game (in the buy zone, alive) and sends the server the same commands the game's buttons send. The pictures are the game's own, or those of your weapon pack. While the wheel or the columns are open, what the mouse would have turned moves the pointer instead.
 - **FPS and ping:** Oxet counts the frames itself and asks the engine for ping and packet loss. The engine keeps choke to itself, so Oxet looks up where it is stored and only reads it. If that place does not look exactly as expected, choke shows a line and the rest still works.
 - **Setups:** each one is a text file with names and numbers in `cstrike\oxet`. Oxet reads it as nothing else, because it can come from a stranger: unknown names are skipped and nothing is ever run. A crosshair code holds the same kind of numbers, with a check at the end that notices a wrong letter.
 - **Smoke and flash colors:** Oxet notices when the game sets off a smoke grenade. It colors the thin stream there, and the puffs of the cloud while the game's particle library draws them. It also changes the color of a white flash when it starts. Thickness, strength and time are never touched.
@@ -24,7 +24,7 @@ Oxet is a `client.dll` that loads the game's own one, renamed `client_orig.dll`,
 
 ## Tests
 
-`ctest --preset default` runs the tests that need no game. The other programs in `tests` use the files of an installed game and never start it. The comment at the top of each file says how to run it.
+`ctest --preset default` runs the tests that need no game. The other programs in `tests` use the files of an installed game and never start it. The comment at the top of each file says how to run it. They work with the files of both versions of the game.
 
 | Program | What it does |
 |---|---|

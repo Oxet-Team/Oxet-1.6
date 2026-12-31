@@ -34,6 +34,16 @@ namespace {
     ExitProcess(1);
 }
 
+// Which version of the game a file is from, by the time it was made: 1 is steam_legacy, 2 is today's, 0 is one we do not know.
+int VersionOf(HMODULE dll) {
+    const auto *file = reinterpret_cast<const BYTE *>(dll);
+    switch (reinterpret_cast<const IMAGE_NT_HEADERS32 *>(file + reinterpret_cast<const IMAGE_DOS_HEADER *>(file)->e_lfanew)->FileHeader.TimeDateStamp) {
+    case 0x5F28CDE0: case 0x5F3D8DCC: case 0x5F3D8DC6: return 1;   // client.dll, hw.dll, sw.dll
+    case 0x657762F5: case 0x670493DA: case 0x67049263: return 2;
+    default: return 0;
+    }
+}
+
 template <class T> void Find(HMODULE dll, const char *name, T &out) {
     out = reinterpret_cast<T>(GetProcAddress(dll, name));
 }
@@ -53,10 +63,20 @@ extern "C" void __cdecl original::LoadOriginal() {
     if (!slash) Stop(L"Oxet could not work out where it is installed.");
     wcscpy_s(slash + 1, 90, L"client_orig.dll");
 
+    // Steam puts its own client.dll back when you change the version of the game, but leaves client_orig.dll from the other one.
+    // Looked at before it is loaded, because next to the wrong engine it often will not load at all.
+    if (const HMODULE look = LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_DATAFILE)) {
+        const int version = VersionOf(reinterpret_cast<HMODULE>(reinterpret_cast<ULONG_PTR>(look) & ~ULONG_PTR(3)));   // Windows marks these in the lowest bits
+        FreeLibrary(look);
+        for (const wchar_t *name : {L"hw.dll", L"sw.dll"}) {
+            const HMODULE engine = GetModuleHandleW(name);
+            if (engine && version && VersionOf(engine) && VersionOf(engine) != version)
+                Stop(L"client_orig.dll is from another version of the game. This happens when you change the version in Steam.\n\nDelete client.dll and client_orig.dll, let Steam verify the game files, then install Oxet again.");
+        }
+    }
     HMODULE dll = LoadLibraryW(path);
     if (!dll) Stop(L"client_orig.dll is missing or would not load.\n\nIt is the game's own client.dll, renamed. Install Oxet again to put it back.");
     if (GetProcAddress(dll, "OxetVersion")) Stop(L"client_orig.dll is a second copy of Oxet, not the game's own file.\n\nVerify the game files in Steam, then install Oxet again.");
-
 #define X(name) original_##name = reinterpret_cast<void *>(GetProcAddress(dll, #name));
 #include "exports.inc"
 #undef X
