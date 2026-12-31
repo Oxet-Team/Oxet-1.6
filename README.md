@@ -1,61 +1,101 @@
 # Oxet 1.6
 
-A client-side mod for Counter-Strike 1.6 that lets players change how the game looks, in the game's own Options window or through console commands. It works on ordinary servers.
+**Make Counter-Strike 1.6 look the way you want.** Change your crosshair, HUD, radar, killfeed, chat, buy menu and more, right in the game's Options window. Oxet runs only on your computer, so servers need nothing installed, and other players see the same game as always.
 
-Current stage: version 0.17.0. It loads in the real game. Each feature passes its own tests outside the game and is being tried in play.
+### [Download the latest version](https://github.com/Oxet-Team/Oxet-1.6/releases/latest)
 
-## Settings
+[Install](#install) · [Features](#features) · [Settings](#change-your-settings) · [All commands](COMMANDS.md) · [Remove](#remove-oxet) · [Problems](#if-something-does-not-work)
 
-Open Options and choose the **Oxet** tab. It has eleven parts: Video (ray tracing and your own body), Crosshair, Viewmodel, Radar, HUD, Killfeed, Chat, Buy (four buy menus), Effects (smoke and flash colors), FPS (with ping, packet loss and choke) and Setups (save, load and share). All except Video and Setups have a small example that changes while you move the sliders. Press Apply to use your changes in the game. The game's old crosshair settings are hidden from the Multiplayer tab, because Oxet has its own.
+> [!WARNING]
+> **Start the game with `-insecure`.** Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. `-insecure` keeps you off VAC servers. Remove Oxet before you play on them.
 
-The same settings are console commands:
+## Install
 
-| Group | Start with |
+You need Counter-Strike 1.6 on Steam, on Windows, in its `steam_legacy` version. To choose that version, right-click the game in Steam, open **Properties**, then **Betas**, and pick `steam_legacy`.
+
+1. **Download** `client.dll` from the [latest release](https://github.com/Oxet-Team/Oxet-1.6/releases/latest).
+2. **Close the game** and open its `cl_dlls` folder. It is normally here:
+   ```
+   C:\Program Files (x86)\Steam\steamapps\common\Half-Life\cstrike\cl_dlls
+   ```
+3. **Rename** the game's `client.dll` to `client_orig.dll`. Do not delete it, because Oxet needs it.
+4. **Put Oxet's `client.dll`** in that folder.
+5. In Steam, open the game's **Properties** and add `-insecure` to the launch options. Then start the game.
+
+To check that it worked, open **Options** in the game. There is a new **Oxet** tab.
+
+**Updating:** replace only `client.dll` with the new one. Leave `client_orig.dll` alone.
+
+## Features
+
+Changes to the game's look stay off until you turn them on, so the game looks familiar at first.
+
+| | What you can do |
 |---|---|
-| Viewmodel position | `viewmodel_help` |
-| Inspect your weapon skin | `bind v viewmodel_inspect` |
-| Custom crosshair | `crosshair_style 1`, then `crosshair_help` |
-| Scope crosshair for sniper rifles | `scope_style 1`, then `scope_help` |
-| Map radar | `radar_style 1`, then `radar_help` |
-| Your own HUD | `hud_help`. `hud_style 1` for Oxet's numbers |
-| Killfeed | `killfeed_help`. `killfeed_me 1` for a box around your own kills |
-| Chat | `chat_help` |
-| Buy menu | `buymenu_style 1`, `2` or `3`, then `buymenu_help` |
-| FPS and ping, instead of `net_graph` | `stats_fps 1` and `stats_ping 1`, then `stats_help` |
-| Smoke and flash colors | `effects_help` |
-| Save, load and share a setup or a crosshair | `oxet_help` |
-| Your own body in first person | `firstperson_body 1`, then look down |
-| Ray tracing | `rt 1`, then `rt_help` |
+| **Crosshair** | Set the size, gap, thickness, outline, dot and color. Share it as a short code |
+| **Scope crosshair** | Replace the one in sniper scopes, with your own gaps and a dot in any color |
+| **Viewmodel** | Move and resize the weapon on your screen, and change how much it moves |
+| **Inspect** | Look at your weapon skin with a key, if the skin has an inspect animation |
+| **Map radar** | See the map instead of the green radar, round or square |
+| **HUD** | Move, resize and recolor health, armor, ammo, money and the timer, in the game's look or Oxet's |
+| **Killfeed** | Move, resize and recolor it, and put a box around your own kills |
+| **Chat** | Move, resize and recolor it, and choose how long messages stay |
+| **Buy menu** | Choose the game's own, a list for the number keys, a wheel like CS:GO or columns like CS2 |
+| **FPS and ping** | Use a small, clean display instead of `net_graph` |
+| **Smoke and flash** | Change their color. They never get thinner, weaker or shorter |
+| **Your own body** | Look down and see your torso, legs and feet |
+| **Ray tracing** | Add sun shadows, soft shading and reflections. Needs a graphics card with OpenGL 4.3 |
+| **Setups** | Save all your settings under a name, and send the file to a friend |
 
-**[COMMANDS.md](COMMANDS.md) lists every command**, both the ones that work now and the planned ones.
+**No unfair advantage.** Oxet never shows you anything the normal game would hide. The world's field of view stays at 90.
 
-## How it works
+## Change your settings
 
-- **Options tab:** the game's menu has no way to ask for another tab, so Oxet calls the functions the menu uses to build its own. No menu file is changed. This works with one exact version of the menu, the one in the game's `steam_legacy` version. With any other version there is no tab, and the console commands still work.
-- **Examples in the tab:** Oxet draws them itself, using your game's own AK-47 and its picture of de_dust2. The crosshair, HUD, killfeed, chat and buy menu examples use the same code as the real ones.
-- **Inspect:** many weapon skins have an inspect animation the game never plays. Oxet finds it by its name in the skin's file and asks the engine to play it, on your screen only. The game's idle animation waits until it is over. Everything else the weapon does ends it at once.
-- **Crosshair:** the game draws its crosshair as four small boxes. Oxet catches those four and draws yours in their place, so it appears only when the game would show one.
-- **Scope crosshair:** the game has two crosshairs in its scope. It draws four thin lines with the functions its windows use, and asks the engine to show a picture of a black cross with a red dot on top. Oxet catches both and draws yours instead. The black around the scope is still drawn by the game.
-- **Map radar:** when the game is about to draw its green radar, Oxet draws the map there. Teammates, bomb and hostages come from the same server messages the game's radar uses, with the same limits. The map is the overview picture made for spectators. Maps without one get a picture drawn from the map file: Oxet starts at the spawn points and colours every place a player can walk to.
-- **Your own HUD:** the game draws health, armor, ammo, money and the timer as small number pictures. Oxet reads the numbers off those pictures as they are drawn, leaves them out, and draws its own. So it knows nothing the game would not show, and what the game hides stays hidden. If you change the game's own numbers instead, Oxet holds back the parts you changed and has the engine draw the same pictures again in their new place, size and color.
-- **Killfeed:** if you change it, Oxet catches the names and weapons the game draws there and draws them again in their new place, size and color. It knows which kills are yours from the same message the server sends to every player.
-- **Chat:** the game draws it letter by letter. If you change it, Oxet catches those letters and draws them again in their new place, size and color. Messages the game does not draw never reach Oxet.
-- **Buy menu:** Oxet takes over the `buy` command, makes the same two checks as the game (in the buy zone, alive) and sends the server the same commands the game's buttons send. The pictures are the game's own. While the wheel or the columns are open, what the mouse would have turned moves the pointer instead.
-- **FPS and ping:** Oxet counts the frames itself and asks the engine for ping and packet loss. The engine keeps choke to itself, so Oxet looks up where it is stored and only reads it. If that place does not look exactly as expected, choke shows a line and the rest still works.
-- **Setups:** each one is a text file with names and numbers in `cstrike\oxet`. Oxet reads it as nothing else, because it can come from a stranger: unknown names are skipped and nothing is ever run. A crosshair code holds the same kind of numbers, with a check at the end that notices a wrong letter.
-- **Smoke and flash colors:** Oxet notices when the game sets off a smoke grenade. It colors the thin stream there, and the puffs of the cloud while the game's particle library draws them. It also changes the color of a white flash when it starts. Thickness, strength and time are never touched.
-- **Your own body:** it is the player model you are wearing. The head, arms and second gun are hidden, and the torso is lowered a little, because the game puts your eyes at chest height. Other players look the same as always.
-- **Ray tracing:** it reads the map file and, for each pixel, sends rays through the map on the graphics card. Players, weapons, doors and see-through textures do not appear in reflections and cast no traced shadows. For players that is on purpose: a shadow or reflection could give away someone you cannot see.
+**In the menu:** open **Options**, then the **Oxet** tab. Most parts show a small example that changes as you move the sliders. Press **Apply** to use your changes.
 
-`rt_view`, `radar_view`, `radar_map_view` and `body_view` draw a real map or player model outside the game and save pictures. `options_view` does the same with the game's real Options window, and presses its controls. `hud_view` runs the game's own client file and checks every number the HUD shows and every line of the killfeed. It also compares the buy menu with the game's own: when it opens, what it sends, and every item and price. `effects_view` does the same with the game's particle library and the smoke color. The comment at the top of each file in `tests` says how to run it.
+**In the console:** every setting is also a command. Some to start with:
 
-## VAC
+| Type this | What you get |
+|---|---|
+| `crosshair_style 1` | Your own crosshair |
+| `scope_style 1` | Your own crosshair in sniper scopes |
+| `radar_style 1` | The map radar |
+| `hud_style 1` | Oxet's HUD |
+| `buymenu_style 2` | The buy menu as a wheel |
+| `killfeed_me 1` | A box around your own kills |
+| `stats_fps 1` and `stats_ping 1` | The FPS and ping display |
+| `bind v viewmodel_inspect` | Inspect your weapon skin with V |
+| `firstperson_body 1` | Your own body when you look down |
+| `rt 1` | Ray tracing |
+| `oxet_save mysetup` | All your settings saved as "mysetup" |
 
-Oxet replaces one of the game's files. It gives no advantage, but nobody can promise that VAC will never act on it, and VAC bans are permanent. Start the game with `-insecure`, which keeps it off VAC servers, and remove Oxet before playing on them.
+`oxet_help` lists the help command of every group. [COMMANDS.md](COMMANDS.md) explains every command, with its range and normal value.
 
-## Build and install
+## Remove Oxet
 
-Needs Visual Studio 2026 with C++ tools. Run these in its Developer PowerShell:
+1. Close the game and open the same `cl_dlls` folder.
+2. Delete Oxet's `client.dll`.
+3. Rename `client_orig.dll` back to `client.dll`.
+
+The game now has its original file back. You can then take `-insecure` out of the launch options.
+
+## If something does not work
+
+- **There is no Oxet tab in Options.** The tab needs the `steam_legacy` version of the game. If you have it, check that the `client.dll` in the `cl_dlls` folder is Oxet's and not the game's.
+- **A message says `client_orig.dll` is missing.** That is the game's own `client.dll`, renamed in step 3. If you no longer have it, delete Oxet's `client.dll`, let Steam verify the game files, and install again.
+- **Oxet is gone after Steam updated or repaired the game.** Steam put its own `client.dll` back. Delete the old `client_orig.dll`, then install Oxet again from step 3.
+- **The radar, HUD or viewmodel size does not change.** These need the game's OpenGL mode. Choose it in Options, under Video.
+- **Inspect does nothing.** The game's own weapons have no inspect animation. You need a weapon skin that has one.
+
+For anything else, [open an issue](https://github.com/Oxet-Team/Oxet-1.6/issues) and say what you did, what happened and which version you have.
+
+## Where it stands
+
+This is version 0.17.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
+
+## For developers
+
+You need Visual Studio 2026 with C++ tools. Run these in its Developer PowerShell:
 
 ```powershell
 ./tools/get-sdk.ps1
@@ -65,9 +105,7 @@ ctest --preset default
 ./tools/install.ps1 -Game "C:\Program Files (x86)\Steam\steamapps\common\Half-Life"
 ```
 
-The installer changes one file, `client.dll`, and keeps the original beside it as `client_orig.dll`. Add `-Remove` to put it back.
+The install script does the renaming for you. Add `-Remove` to put the original file back.
 
-## More
-
-- [PLAN.md](PLAN.md): what we are building and in what order
-- [mockup/index.html](mockup/index.html): the parked interface mockup
+- [How Oxet works](docs/HOW_IT_WORKS.md): what each part does inside, and the test programs
+- [PLAN.md](PLAN.md): the long-term plan
