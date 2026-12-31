@@ -12,7 +12,9 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Custom crosshair | `crosshair_help` | `crosshair_reset` | `crosshair_style 1` |
 | Scope crosshair | `scope_help` | `scope_reset` | `scope_style 1` |
 | Map radar | `radar_help` | `radar_reset` | `radar_style 1` |
-| Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1` |
+| Your own HUD | `hud_help` | `hud_reset` | you change something, or `hud_style 1`, `2` or `3` |
+| Damage direction | `damage_help` | `damage_reset` | you change something |
+| Round messages | `messages_help` | `messages_reset` | you change something |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
 | Chat | `chat_help` | `chat_reset` | you change something |
 | Buy menu | `buymenu_help` | `buymenu_reset` | `buymenu_style 1`, `2` or `3` |
@@ -142,9 +144,9 @@ The map is the overview picture that comes with it. If a map has none, Oxet draw
 
 | Command | What it does | Range | Normal |
 |---|---|---|---|
-| `hud_style` | 0 is the game's own numbers, 1 is Oxet's | 0 or 1 | 0 |
+| `hud_style` | 0 is the game's own numbers, 1 is Oxet's, 2 is like CS:GO, 3 is like CS2 | 0 to 3 | 0 |
 | `hud_scale` | Size of everything | 0.5 to 3 | 1 |
-| `hud_background` | Dark plate behind each part, only with `hud_style 1`. 0 is none, 255 is solid | 0 to 255 | 110 |
+| `hud_background` | Dark plate behind each part, not for the game's own. 0 is none, 255 is solid | 0 to 255 | 110 |
 | `hud_color` | One colour for every part: red, green, blue. For example `hud_color 0 255 255` | 0 to 255 each | 255 176 64 |
 | `hud_red`, `hud_green`, `hud_blue` | Only one part of that colour | 0 to 255 | 255, 176, 64 |
 | `hud_same_color` | 1 uses that colour for every part, 0 gives each part its own | 0 or 1 | 1 |
@@ -166,7 +168,18 @@ Normal places, across and down: health 0 and 100, armor 20 and 100, ammo 100 and
 
 Setting a colour for one part switches `hud_same_color` to 0. If two parts would cover each other, the second one moves out of the way.
 
-All of this works with both styles. With `hud_style 0`, everything at its normal value looks exactly like the game's own, and only the parts you change are different.
+With `hud_style 2` and `3`, a place or color at its normal value means the style's own:
+
+| | `hud_style 2`, like CS:GO | `hud_style 3`, like CS2 |
+|---|---|---|
+| Health and armor | Bottom left corner, with bars next to the numbers | Left of the bottom middle, with thin bars below the numbers |
+| Ammo | Bottom right corner | Right of the bottom middle |
+| Money | Below the radar | Bottom left corner |
+| Timer | Top middle | Top middle |
+
+They show what the game's own HUD shows, so there are no player pictures or scores.
+
+All of this works with every style. With `hud_style 0`, everything at its normal value looks exactly like the game's own, and only the parts you change are different.
 
 Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same moments. Low health and the last seconds of the round turn red, like in the game. The weapon menu, flashlight and icons such as the buy zone stay the game's own. It needs the game's OpenGL mode.
 
@@ -190,6 +203,41 @@ Oxet's HUD shows exactly the numbers the game's own HUD shows, at the same momen
 | `killfeed_icon_red`, `killfeed_icon_green`, `killfeed_icon_blue` | Only one part of that colour | 0 to 255 | 255, 80, 0 |
 
 It shows the same deaths as the game's own, at most four at a time. With everything at its normal value the game draws it itself. Killing a teammate keeps its green weapon, so you can still tell. `killfeed_time` takes the place of the game's `hud_deathnotice_time`; at 6 the game's own setting counts. A different size needs the game's OpenGL mode.
+
+### Damage direction
+
+The marks that show where you were hit from.
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `damage_style` | 0 is the game's own marks, 1 is arcs around the crosshair | 0 or 1 | 0 |
+| `damage_scale` | Size | 0.5 to 3 | 1 |
+| `damage_distance` | How far from the middle, 1 is where the game has them | 0.3 to 3 | 1 |
+| `damage_alpha` | 0 is invisible, 255 is solid | 0 to 255 | 255 |
+| `damage_color` | Color: red, green, blue. For example `damage_color 255 255 255` | 0 to 255 each | 255 0 0 |
+| `damage_red`, `damage_green`, `damage_blue` | Only one part of that color | 0 to 255 | 255, 0, 0 |
+| `damage_help` | Lists these with their current values | | |
+| `damage_reset` | Puts everything back to normal | | |
+
+They show what the game's own marks show and nothing more: front, right, back or left, for as long as the game does. With everything at its normal value the game draws them itself. Changing them needs the game's OpenGL mode.
+
+### Round messages
+
+The text in the middle of the screen, such as "Terrorists Win!" and "The bomb has been planted!".
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `messages_x` | Place across the screen: 0 is left, 100 is right | 0 to 100 | 50 |
+| `messages_y` | Place down the screen: 0 is top, 100 is bottom | 0 to 100 | 35 |
+| `messages_scale` | Size | 0.5 to 3 | 1 |
+| `messages_time` | How many seconds they stay | 0.5 to 10 | 2 |
+| `messages_background` | Dark plate behind them. 0 is none, 255 is solid | 0 to 255 | 0 |
+| `messages_color` | Color: red, green, blue. For example `messages_color 255 255 255` | 0 to 255 each | 255 180 30 |
+| `messages_red`, `messages_green`, `messages_blue` | Only one part of that color | 0 to 255 | 255, 180, 30 |
+| `messages_help` | Lists these with their current values | | |
+| `messages_reset` | Puts everything back to normal | | |
+
+With everything at its normal value the game draws them itself. `messages_time` takes the place of `scr_centertime`; at 2 the game's own setting counts. A server can also write text straight to the screen, without the game's help. That text stays as it is. A different size needs the game's OpenGL mode.
 
 ### Chat
 

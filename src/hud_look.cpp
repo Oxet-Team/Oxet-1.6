@@ -13,7 +13,7 @@
 namespace {
 using namespace hud;
 constexpr int kCell = 96, kEdge = 8;     // the height of a number and an icon in the picture, and the space around it
-enum Icon { kCross, kShield, kHelmet, kBullets, kGrenade, kBomb, kClock };
+enum Icon { kCross, kShield, kHelmet, kBullets, kGrenade, kBomb, kClock, kSlash };
 
 struct P { float x, y; };
 bool Box(P p, float x0, float y0, float x1, float y1, float round = 0) {
@@ -49,6 +49,7 @@ bool Inside(Icon icon, P p) {
     case kGrenade: return (Disc(p, .44f, .64f, .32f) && p.y > .36f) || Box(p, .33f, .16f, .55f, .32f, .02f) || Line(p, {.52f, .12f}, {.78f, .2f}, .05f) || Line(p, {.78f, .2f}, {.85f, .5f}, .05f);
     case kBomb: return (Box(p, .05f, .3f, .95f, .88f, .06f) && !Box(p, .18f, .42f, .58f, .6f) && !Disc(p, .77f, .51f, .09f) && !Box(p, .18f, .7f, .82f, .76f)) || Line(p, {.22f, .27f}, {.36f, .12f}, .035f) || Line(p, {.36f, .12f}, {.7f, .14f}, .035f) || Line(p, {.7f, .14f}, {.78f, .27f}, .035f);
     case kClock: return (Disc(p, .5f, .55f, .41f) && !Disc(p, .5f, .55f, .31f)) || Box(p, .4f, .02f, .6f, .1f, .02f) || Line(p, {.5f, .55f}, {.5f, .34f}, .045f) || Line(p, {.5f, .55f}, {.64f, .62f}, .045f);
+    case kSlash: return Line(p, {.7f, .08f}, {.3f, .92f}, .06f);
     }
     return false;
 }
@@ -108,10 +109,21 @@ Atlas MakeAtlas() {
         }
         return Atlas::Spot{static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(w), static_cast<float>(h)};
     };
-    for (int i = kCross; i <= kClock; i++) a.icon[i] = shape(kEdge + i * (kCell + kEdge * 2), 200, kCell, kCell, [&](P p) { return Inside(static_cast<Icon>(i), p); });
+    for (int i = kCross; i <= kSlash; i++) a.icon[i] = shape(kEdge + i * (kCell + kEdge * 2), 200, kCell, kCell, [&](P p) { return Inside(static_cast<Icon>(i), p); });
     a.round = shape(kEdge, 340, 64, 64, [](P p) { return Disc(p, .5f, .5f, .5f); });
     a.solid = shape(120, 340, 64, 64, [](P) { return true; });
     a.solid = {a.solid.x + 24, a.solid.y + 24, 16, 16};   // away from its own edge
+    // From solid to nothing, soft at both ends. A bit wider in the picture, so nothing from next to it gets in.
+    const auto fade = [&](int x0, bool right) {
+        constexpr int wide = 64, spare = 16;
+        for (int y = 0; y < 64; y++) for (int x = 0; x < wide + 2 * spare; x++) {
+            float v = std::clamp((x + .5f - spare) / wide, 0.f, 1.f);
+            if (right) v = 1 - v;
+            a.pixels[static_cast<size_t>(340 + y) * Atlas::kWide + x0 + x] = static_cast<uint8_t>(lroundf(255 * v * v * (3 - 2 * v)));
+        }
+        return Atlas::Spot{static_cast<float>(x0 + spare), 364, wide, 16};
+    };
+    a.fadeRight = fade(220, true); a.fadeLeft = fade(340, false);
     return a;
 }
 }
@@ -123,16 +135,19 @@ const Atlas &hud::GetAtlas() {
 
 namespace {
 // One part from left to right, starting at nothing. y is the middle.
-struct Piece { const Atlas::Spot *spot; float x, y, h, solid; };
+struct Piece { const Atlas::Spot *spot; float x, y, h, solid, box = 0; };   // box: how wide, for a plain box
 struct Row { std::vector<Piece> pieces; float wide = 0; };
 struct Writer {
     const Atlas &atlas;
     float u, middle;
     Row row{};
     void Add(const Atlas::Spot &s, float h, float solid, float after, float lower = 0) { row.pieces.push_back({&s, row.wide, middle + lower, h, solid}); row.wide += s.w * h / s.h + after; }
-    void Number(int n, float h, float solid, int least = 1, float lower = 0) {
+    void Box(float x, float y, float w, float h, float solid) { if (w > 0) row.pieces.push_back({&atlas.solid, x, y, h, solid, w}); }
+    // slot: always takes as much room as this many numbers, and stands at the right of it.
+    void Number(int n, float h, float solid, int least = 1, float lower = 0, int slot = 0) {
         char text[12];
         const int length = snprintf(text, sizeof text, "%0*d", least, std::max(n, 0));
+        if (slot > length) row.wide += (slot - length) * (atlas.digit[0].w * h / atlas.digit[0].h + h * .1f);
         for (int k = 0; k < length; k++) Add(atlas.digit[text[k] - '0'], h, solid, k + 1 < length ? h * .1f : 0, lower);
     }
 };
@@ -150,7 +165,7 @@ Row Write(const Atlas &atlas, int part, const Reading &now, float u) {
         w.Number(now.number, kBig * u, 1);
         if (now.second < 0) break;
         w.row.wide += 9 * u;
-        w.row.pieces.push_back({&atlas.solid, w.row.wide, w.middle, -24 * u, .45f});   // the thin line, marked by its height below nothing
+        w.Box(w.row.wide, w.middle, std::max(1.f, 2 * u), 24 * u, .45f);   // the thin line
         w.row.wide += 11 * u;
         w.Number(now.second, kSmall * u, .75f, 1, (kBig - kSmall) / 2 * u);
         break;
@@ -159,6 +174,77 @@ Row Write(const Atlas &atlas, int part, const Reading &now, float u) {
     }
     w.row.wide += 12 * u;
     return w.row;
+}
+
+// The same in the style of CS:GO: big numbers with bars next to them, on dark strips.
+Row WriteCsgo(const Atlas &atlas, int part, const Reading &now, float u, float tall) {
+    Writer w{atlas, u, tall / 2};
+    w.row.wide = 14 * u;
+    switch (part) {
+    case kHealth: case kArmor: {
+        w.Add(atlas.icon[part == kHealth ? kCross : now.icon ? kHelmet : kShield], 22 * u, .8f, 10 * u);
+        w.Number(now.number, 30 * u, 1, 1, 0, 3);
+        w.row.wide += 12 * u;
+        const float wide = 84 * u;
+        w.Box(w.row.wide, w.middle, wide, 10 * u, .22f);
+        w.Box(w.row.wide, w.middle, wide * std::clamp(now.number / 100.f, 0.f, 1.f), 10 * u, 1);
+        w.row.wide += wide;
+        break;
+    }
+    case kAmmo:
+        w.Number(now.number, 30 * u, 1);
+        if (now.second >= 0) { w.Add(atlas.icon[kSlash], 26 * u, .6f, 0); w.Number(now.second, 20 * u, .75f, 1, 5 * u); }
+        w.row.wide += 12 * u;
+        w.Add(atlas.icon[now.icon == 2 ? kBomb : now.icon ? kGrenade : kBullets], 22 * u, .8f, 0);
+        break;
+    case kMoney: w.Add(atlas.dollar, 24 * u, 1, 5 * u); w.Number(now.number, 24 * u, 1); break;
+    case kTimer: w.Number(now.number, 26 * u, 1); w.row.wide += 5 * u; w.Add(atlas.colon, 26 * u, 1, 5 * u); w.Number(std::max(now.second, 0), 26 * u, 1, 2); break;
+    }
+    w.row.wide += 14 * u;
+    return w.row;
+}
+
+// And of CS2: a thin bar under the numbers, and next to nothing behind them.
+Row WriteCs2(const Atlas &atlas, int part, const Reading &now, float u, float tall) {
+    const bool bar = part == kHealth || part == kArmor;
+    Writer w{atlas, u, bar ? tall / 2 - 5 * u : tall / 2};
+    w.row.wide = 12 * u;
+    switch (part) {
+    case kHealth: case kArmor: {
+        const float from = w.row.wide;
+        w.Add(atlas.icon[part == kHealth ? kCross : now.icon ? kHelmet : kShield], 18 * u, .8f, 8 * u);
+        w.Number(now.number, 28 * u, 1, 1, 0, 3);
+        const float wide = w.row.wide - from, y = w.middle + 23 * u;
+        w.Box(from, y, wide, 4 * u, .25f);
+        w.Box(from, y, wide * std::clamp(now.number / 100.f, 0.f, 1.f), 4 * u, 1);
+        break;
+    }
+    case kAmmo:
+        w.Number(now.number, 32 * u, 1);
+        if (now.second >= 0) { w.row.wide += 2 * u; w.Add(atlas.icon[kSlash], 22 * u, .5f, 0, 3 * u); w.Number(now.second, 20 * u, .7f, 1, 6 * u); }
+        if (now.icon) { w.row.wide += 10 * u; w.Add(atlas.icon[now.icon == 2 ? kBomb : kGrenade], 22 * u, .8f, 0); }
+        break;
+    case kMoney: w.Add(atlas.dollar, 26 * u, 1, 5 * u); w.Number(now.number, 26 * u, 1); break;
+    case kTimer: w.Number(now.number, 28 * u, 1); w.row.wide += 5 * u; w.Add(atlas.colon, 28 * u, 1, 5 * u); w.Number(std::max(now.second, 0), 28 * u, 1, 2); break;
+    }
+    w.row.wide += 12 * u;
+    return w.row;
+}
+
+float Tall(int style, int part, float u) {
+    if (style == kCsgo) return roundf((part == kMoney || part == kTimer ? 40 : 44) * u);
+    return style == kCs2 ? roundf(54 * u) : kTall * u;
+}
+Row WriteIn(int style, const Atlas &atlas, int part, const Reading &now, float u) {
+    if (style != kCsgo && style != kCs2) return Write(atlas, part, now, u);
+    Row row = style == kCsgo ? WriteCsgo(atlas, part, now, u, Tall(style, part, u)) : WriteCs2(atlas, part, now, u, Tall(style, part, u));
+    row.wide = ceilf(row.wide);
+    return row;
+}
+// The colours of the two styles, for when you have not chosen one.
+Colour StyleColour(int style, int part) {
+    if (style == kCsgo) return part == kMoney ? Colour{176, 212, 112, 1} : Colour{232, 230, 200, 1};
+    return part == kMoney ? Colour{158, 208, 96, 1} : Colour{238, 240, 242, 1};
 }
 }
 
@@ -173,6 +259,7 @@ void Separate(Area (&places)[kParts], float height, float space) {
             p.y = roundf(rises ? o.y - p.h - space : o.y + o.h + space);
             k = -1;   // the new place could touch another one. It only ever moves one way, so this ends
         }
+        p.y = std::clamp(p.y, 0.f, std::max(0.f, height - p.h));   // no room left for all of them: better on top of another one than gone
     }
 }
 }
@@ -182,37 +269,77 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
     std::vector<Quad> out;
     const float base = std::max(height / 1080, .7f);   // small screens get a bit more, so the numbers stay readable
     const float margin = floorf(12 * base);
+    const bool csgo = look.style == kCsgo, cs2 = look.style == kCs2, styled = csgo || cs2;
 
     // Where each part goes. If two would touch, the second moves towards the middle of the screen until it is free.
     // This looks at the widest numbers a part can have, so nothing jumps around when a number changes.
     Area places[kParts];
+    float side[kParts];   // where in its place a shorter number stands: 0 is at the left, 1 at the right
     constexpr int kWidest[kParts][2] = {{888, -1}, {888, -1}, {888, 888}, {88888, -1}, {8, 88}};
     if (only < 0) {
         for (int i = 0; i < kParts; i++) {
             const auto &chosen = look.part[i];
-            const float u = base * chosen.scale, wide = Write(atlas, i, {true, kWidest[i][0], kWidest[i][1]}, u).wide, tall = kTall * u;
+            const float u = base * chosen.scale, wide = WriteIn(look.style, atlas, i, {true, kWidest[i][0], kWidest[i][1]}, u).wide, tall = Tall(look.style, i, u);
             const float top = margin + state.above, room = height - top - margin - state.below - tall;
             places[i] = {margin + (width - 2 * margin - wide) * chosen.x, roundf(top + room * chosen.y), wide, tall};
+            side[i] = chosen.x;
+        }
+        if (styled) for (int i = 0; i < kParts; i++) {
+            const auto &chosen = look.part[i];
+            const float wide = places[i].w, tall = places[i].h, low = height - state.below, middle = 90 * base, between = 10 * base;
+            float x = 0, y = low - tall, stands = 0;
+            if (i == kTimer) { x = (width - wide) / 2; y = state.above; stands = .5f; }
+            else if (csgo) {   // everything against the edges of the screen
+                if (i == kArmor) x = places[kHealth].w;
+                if (i == kAmmo) { x = width - wide; stands = 1; }
+                if (i == kMoney) y = state.above > 0 ? state.above : std::max(look.radarShare * height + look.radarPixels, margin);
+            } else {           // health and armour left of the middle, ammo right of it
+                if (i == kHealth) x = width / 2 - middle - places[kArmor].w - between - wide;
+                if (i == kArmor) x = width / 2 - middle - wide;
+                if (i == kAmmo) x = width / 2 + middle;
+                y -= floorf(6 * base);
+                if (i == kMoney) x = floorf(6 * base);
+            }
+            if (chosen.x == chosen.homeX) { places[i].x = std::clamp(x, 0.f, std::max(0.f, width - wide)); side[i] = stands; }
+            if (chosen.y == chosen.homeY) places[i].y = roundf(y);
+            places[i].x = roundf(places[i].x);
         }
         Separate(places, height, margin / 2);
     }
+    // In CS:GO the strips of health and armour are one.
+    const auto home = [&](int i) { return look.part[i].x == look.part[i].homeX && look.part[i].y == look.part[i].homeY; };
+    const bool joined = csgo && only < 0 && state.part[kArmor].shown && look.part[kArmor].solid == look.part[kHealth].solid && home(kHealth) && home(kArmor) && places[kHealth].h == places[kArmor].h && places[kHealth].y == places[kArmor].y;
 
     for (int i = 0; i < kParts; i++) {
         const Reading &now = state.part[i];
         const auto &chosen = look.part[i];
         if (!now.shown || (only >= 0 && only != i)) continue;
-        const float u = base * chosen.scale, tall = kTall * u;
+        const float u = base * chosen.scale, tall = Tall(look.style, i, u);
 
-        Colour colour = now.mood == Reading::kRed ? Colour{255, 72, 52, 1} : now.mood == Reading::kGreen ? Colour{96, 232, 110, 1} : chosen.colour;
+        Colour colour = now.mood == Reading::kRed ? Colour{255, 72, 52, 1} : now.mood == Reading::kGreen ? Colour{96, 232, 110, 1} : styled && chosen.plain ? StyleColour(look.style, i) : chosen.colour;
         const float bright = .4f * std::clamp(now.flash, 0.f, 1.f);
         colour = {colour.r + (255 - colour.r) * bright, colour.g + (255 - colour.g) * bright, colour.b + (255 - colour.b) * bright, chosen.solid};
 
-        const Row row = Write(atlas, i, now, u);
-        const float left = roundf(only >= 0 ? (width - row.wide) / 2 : margin + (width - 2 * margin - row.wide) * chosen.x);
+        const Row row = WriteIn(look.style, atlas, i, now, u);
+        const float left = roundf(only >= 0 ? (width - row.wide) / 2 : styled ? places[i].x + (places[i].w - row.wide) * side[i] : margin + (width - 2 * margin - row.wide) * chosen.x);
         const float up = only >= 0 ? roundf((height - tall) / 2) : places[i].y;
 
+        if (look.background > 0 && styled) {
+            const float x = only >= 0 ? left : places[i].x, w = only >= 0 ? row.wide : places[i].w, h = roundf(tall), half = roundf(w / 2);
+            const Colour plate{8, 10, 12, std::min(1.f, look.background * (csgo ? 1.35f : 1.2f)) * chosen.solid};
+            const auto box = [&](float from, float wide, const Atlas::Spot &spot) { out.push_back({from, up, wide, h, spot, plate}); };
+            if (csgo && ((i == kHealth && joined) || i == kTimer)) box(x, w, atlas.solid);
+            else if (csgo && (only >= 0 || (side[i] > .25f && side[i] < .75f))) { const float end = roundf(20 * u); box(x - end, end, atlas.fadeLeft); box(x, w, atlas.solid); box(x + w, end, atlas.fadeRight); }
+            else if (csgo) {   // solid at the edge of the screen, and going away towards the middle
+                const float whole = roundf(w * .75f);
+                const bool right = side[i] > .5f;
+                box(right ? x + w - whole : x, whole, atlas.solid);
+                box(right ? x - roundf(44 * u) : x + whole, w - whole + roundf(44 * u), right ? atlas.fadeLeft : atlas.fadeRight);
+            }
+            else { const float more = roundf(16 * u); box(x - more, half + more, atlas.fadeLeft); box(x + half, w - half + more, atlas.fadeRight); }
+        }
         // The plate: four round corners, and three boxes between them.
-        if (look.background > 0) {
+        else if (look.background > 0) {
             const Colour plate{12, 14, 18, look.background * chosen.solid};
             const float r = roundf(8 * u), w = roundf(row.wide), h = roundf(tall);
             const Atlas::Spot &c = atlas.round;
@@ -225,13 +352,13 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
         // Everything twice: a soft shadow first, so numbers stay readable on bright walls.
         const auto put = [&](const Row &what, float px, Colour c) {
             for (const float away : {std::max(1.f, 1.5f * u), 0.f}) for (const Piece &p : what.pieces) {
-                const bool line = p.h < 0;
-                const float h = fabsf(p.h), w = line ? std::max(1.f, 2 * u) : p.spot->w * h / p.spot->h;
+                const bool box = p.box > 0;
+                const float h = p.h, w = box ? p.box : p.spot->w * h / p.spot->h;
                 const Colour tint = away > 0 ? Colour{0, 0, 0, .55f * c.a * p.solid} : Colour{c.r, c.g, c.b, c.a * p.solid};
                 // The dollar's line reaches above and below, so every letter takes a little more of the picture along.
-                const float extra = line ? 0.f : .15f, side = line ? 0.f : 2 * h / p.spot->h;
-                const Atlas::Spot from = line ? *p.spot : Atlas::Spot{p.spot->x - 2, p.spot->y - p.spot->h * extra, p.spot->w + 4, p.spot->h * (1 + 2 * extra)};
-                out.push_back({px + p.x - side + away * .5f, up + p.y - h / 2 - h * extra + away, w + 2 * side, h * (1 + 2 * extra), from, tint});
+                const float extra = box ? 0.f : .15f, beside = box ? 0.f : 2 * h / p.spot->h;
+                const Atlas::Spot from = box ? *p.spot : Atlas::Spot{p.spot->x - 2, p.spot->y - p.spot->h * extra, p.spot->w + 4, p.spot->h * (1 + 2 * extra)};
+                out.push_back({px + p.x - beside + away * .5f, up + p.y - h / 2 - h * extra + away, w + 2 * beside, h * (1 + 2 * extra), from, tint});
             }
         };
         put(row, left, colour);
@@ -243,7 +370,7 @@ std::vector<Quad> hud::Compose(const State &state, const Look &look, float width
             w.Number(abs(state.change.number), kSmall * u, 1);
             const Colour c = less ? Colour{255, 72, 52, 1} : Colour{96, 232, 110, 1};
             // Next to the money, on the side with more room, so it never covers the part above or below.
-            put(w.row, chosen.x > .5f ? left - w.row.wide - 12 * u : left + row.wide + 12 * u, {c.r, c.g, c.b, chosen.solid * std::clamp(state.change.solid, 0.f, 1.f)});
+            put(w.row, (styled ? side[i] : chosen.x) > .5f ? left - w.row.wide - 12 * u : left + row.wide + 12 * u, {c.r, c.g, c.b, chosen.solid * std::clamp(state.change.solid, 0.f, 1.f)});
         }
     }
     return out;

@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace hud {
+enum Style { kGameStyle, kOxetStyle, kCsgo, kCs2 };
 enum Part { kHealth, kArmor, kAmmo, kMoney, kTimer, kParts };
 struct Colour { float r, g, b, a; };   // 0 to 255, a from 0 to 1
 
@@ -23,7 +24,9 @@ struct State {
     float above = 0, below = 0;         // pixels to keep free at the top and bottom, for the bars you see while spectating
 };
 struct Look {
+    int style = kOxetStyle;
     float background = 0;               // 0 to 1
+    float radarShare = 0, radarPixels = 0;   // how far down the radar reaches in the left top corner: a share of the screen's height and pixels. 0 if it is elsewhere
     struct {
         float x, y, scale, solid;       // x and y from 0 to 1
         Colour colour;
@@ -37,11 +40,12 @@ struct Atlas {
     static constexpr int kWide = 1024, kTall = 512;
     struct Spot { float x, y, w, h; };
     std::vector<uint8_t> pixels;
-    Spot digit[10], dollar, colon, plus, minus, icon[8], round, solid;
+    Spot digit[10], dollar, colon, plus, minus, icon[8], round, solid, fadeRight, fadeLeft;   // fadeRight: solid at its left
 };
 const Atlas &GetAtlas();                // made the first time it is asked for
 
 struct Quad { float x, y, w, h; Atlas::Spot from; Colour colour; };
+// CS:GO's and CS2's style have places and colours of their own, for every setting that is at its normal value.
 // only: leave out the other parts, and put this one in the middle.
 std::vector<Quad> Compose(const State &state, const Look &look, float width, float height, int only = -1);
 

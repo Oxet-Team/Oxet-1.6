@@ -4,10 +4,12 @@
 #include "buymenu.h"
 #include "chat.h"
 #include "crosshair.h"
+#include "damage.h"
 #include "effects.h"
 #include "hud.h"
 #include "inspect.h"
 #include "killfeed.h"
+#include "messages.h"
 #include "options_tab.h"
 #include "radar.h"
 #include "raytracing.h"
@@ -16,7 +18,7 @@
 #include "stats.h"
 #include "viewmodel.h"
 
-#define OXET_VERSION "0.18.0"
+#define OXET_VERSION "0.19.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -37,6 +39,8 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     hud::SetEngine(engine);
     killfeed::SetEngine(engine);
     chat::SetEngine(engine);
+    damage::SetEngine(engine);
+    messages::SetEngine(engine);
     buymenu::SetEngine(engine);
     stats::SetEngine(engine);
     effects::SetEngine(engine);
@@ -47,6 +51,8 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     hud::WrapEngine(list);
     killfeed::WrapEngine(list);
     chat::WrapEngine(list);
+    damage::WrapEngine(list);
+    messages::WrapEngine(list);
     effects::WrapEngine(list);
     scope::WrapEngine(list);
     buymenu::WrapEngine(list);
@@ -69,6 +75,8 @@ extern "C" void Oxet_HUD_Init() {
     hud::Register();
     killfeed::Register();
     chat::Register();
+    damage::Register();
+    messages::Register();
     buymenu::Register();
     stats::Register();
     effects::Register();
@@ -90,12 +98,16 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     hud::BeforeRedraw();
     killfeed::BeforeRedraw();
     chat::BeforeRedraw(scope::Surface());
+    damage::BeforeRedraw();
+    messages::BeforeRedraw(scope::Surface());
     scope::BeforeRedraw(scope::Surface());
     const int answer = original::Redraw ? original::Redraw(time, intermission) : 0;
     scope::AfterRedraw();
+    damage::AfterRedraw();
     hud::AfterRedraw();
     killfeed::AfterRedraw();
     chat::AfterRedraw();
+    messages::AfterRedraw();
     stats::AfterRedraw();
     buymenu::AfterRedraw(intermission);
     return answer;

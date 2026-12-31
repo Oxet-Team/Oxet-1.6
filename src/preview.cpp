@@ -1,11 +1,13 @@
 #include "preview.h"
 #include "buymenu.h"
 #include "crosshair.h"
+#include "damage.h"
 #include "engine_files.h"
 #include "hud.h"
 #include "chat.h"
 #include "killfeed.h"
 #include "letters.h"
+#include "messages.h"
 #include "radar_map.h"
 #include "scope.h"
 #include "stats.h"
@@ -446,7 +448,7 @@ void PutQuads(Canvas &to, const std::vector<hud::Quad> &quads, float left, float
     }();
     for (const hud::Quad &q : quads) {
         float x0 = left + q.x * scale, y0 = top + q.y * scale, w = q.w * scale, h = q.h * scale;
-        if (q.from.y == hud::GetAtlas().round.y || q.from.w <= 32) {   // the pieces of a plate end on whole pixels, so no lines show between them
+        if (q.from.y >= hud::GetAtlas().round.y) {   // the pieces of a plate end on whole pixels, so no lines show between them
             const float x1 = roundf(x0 + w), y1 = roundf(y0 + h);
             x0 = roundf(x0); y0 = roundf(y0); w = x1 - x0; h = y1 - y0;
         }
@@ -509,6 +511,114 @@ void PutGameHud(Canvas &to, const std::vector<Own> &pieces, const hud::Look &loo
     }
 }
 
+// ---------- your whole screen, and something up close below it ----------
+struct TwoViews { float small; int left, below; };   // small: how much smaller the screen is than the real one
+TwoViews DrawTwoViews(Canvas &to, float W, float H, int close) {
+    constexpr int space = 6;
+    const float small = std::min(to.width / W, (to.height - close - space) / H);
+    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+        const int sx = x - left;
+        if (y < tall && sx >= 0 && sx < wide) {
+            const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
+            to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
+        }
+        else if (y >= below && y < below + close) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / close, 0));
+        else to.Clear(x, y);
+    }
+    return {small, left, below};
+}
+// Draws with places in the screen's pixels. x0 and y0 are where the left top of the screen would be.
+struct Shrunk {
+    Canvas &to;
+    float x0, y0, fit;
+    template <class F> void Blend(float x, float y, float w, float h, hud::Colour c, const F &solid, bool add = false) const {   // solid: how much of each pixel, from its place in the box. add: on top of what is there, like light
+        const float l = x0 + x * fit, t = y0 + y * fit;
+        for (int j = std::max(0, static_cast<int>(floorf(t))); j < std::min(to.height, static_cast<int>(ceilf(t + h * fit))); j++) for (int i = std::max(0, static_cast<int>(floorf(l))); i < std::min(to.width, static_cast<int>(ceilf(l + w * fit))); i++) {
+            constexpr int kFine = 4;
+            float sum = 0;
+            for (int n = 0; n < kFine * kFine; n++) {
+                const float u = (i + (n % kFine + .5f) / kFine - l) / fit, v = (j + (n / kFine + .5f) / kFine - t) / fit;
+                if (u >= 0 && v >= 0 && u < w && v < h) sum += solid(u, v);
+            }
+            if (!to.Shows(i, j)) continue;
+            const Colour under = to.Get(i, j);
+            const float k = sum / (kFine * kFine) * c.a;
+            to.Put(i, j, add ? Colour{under.r + c.r * k, under.g + c.g * k, under.b + c.b * k} : Mix(under, {c.r, c.g, c.b}, k));
+        }
+    }
+    void Box(float x, float y, float w, float h, hud::Colour c) const { Blend(x, y, w, h, c, [](float, float) { return 1.f; }); }
+    void Text(const letters::Words &word, float x, float y, float shadow, hud::Colour colour) const {
+        const auto ink = [&](float u, float v) { return word.ink[static_cast<size_t>(v) * word.width + static_cast<size_t>(u)] / 255.f; };
+        const float w = static_cast<float>(word.width), h = static_cast<float>(word.height);
+        Blend(x + shadow, y + shadow, w, h, {0, 0, 0, 1}, ink);
+        Blend(x, y, w, h, colour, ink);
+    }
+};
+
+// ---------- hit marks and round messages, on the HUD's page ----------
+struct { bool tried = false; damage::Shapes shapes; } g_marks;
+
+void PutHit(const Shrunk &on, const damage::Look &look, int side, float W, float H) {
+    const hud::Colour c = damage::Tint(look, 255, 0, 0);
+    if (look.arcs) {
+        const damage::Ring ring = damage::RingOf(look, H);
+        const float reach = ring.radius + ring.thick, turn = side * kPi / 2;
+        const auto band = [&](float half) {
+            return [&, half](float u, float v) {
+                const float x = u - reach, y = v - reach;
+                if (fabsf(sqrtf(x * x + y * y) - ring.radius) > half) return 0.f;
+                float angle = atan2f(x, -y) - turn;
+                if (angle < -kPi) angle += 2 * kPi;
+                return fabsf(angle) < ring.half ? damage::Along(fabsf(angle) / ring.half) : 0.f;
+            };
+        };
+        on.Blend(W / 2 - reach, H / 2 - reach, 2 * reach, 2 * reach, {0, 0, 0, c.a * .4f}, band(ring.thick / 2 + 1));
+        on.Blend(W / 2 - reach, H / 2 - reach, 2 * reach, 2 * reach, c, band(ring.thick / 2));
+        return;
+    }
+    if (!g_marks.tried) { g_marks.tried = true; if (g_engine) g_marks.shapes = damage::ReadShapes(EngineLoader(g_engine), "sprites/640_pain.spr"); }
+    const damage::Shapes &all = g_marks.shapes;
+    if (!all.side) return;
+    const hud::Area at = damage::Mark(look, side, static_cast<float>(all.size[side].w), static_cast<float>(all.size[side].h), W, H);
+    on.Blend(at.x, at.y, at.w, at.h, c, [&](float u, float v) {
+        const int s = std::min(static_cast<int>(u / look.scale), all.size[side].w - 1) + (side & 1 ? all.side / 2 : 0), t = std::min(static_cast<int>(v / look.scale), all.size[side].h - 1) + (side & 2 ? all.side / 2 : 0);
+        return all.pixels[static_cast<size_t>(t) * all.side + s] / 255.f;
+    }, true);
+}
+// Top: hit from the front and from the left. Below: the one from the front at its real size, if it fits.
+void DrawHits(Canvas &to, const Shrunk &screen, float below, float close, float W, float H, const preview::Value &value) {
+    const damage::Look look = damage::ReadLook(value);
+    for (const int side : {damage::kFront, damage::kLeft}) PutHit(screen, look, side, W, H);
+    float wide, tall, middle;
+    if (look.arcs) {
+        const damage::Ring ring = damage::RingOf(look, H);
+        const float in = (ring.radius - ring.thick / 2) * cosf(ring.half), out = ring.radius + ring.thick / 2;
+        wide = 2 * out * sinf(ring.half); tall = out - in; middle = H / 2 - (in + out) / 2;
+    } else {
+        const hud::Area at = damage::Mark(look, damage::kFront, 128, 48, W, H);
+        wide = at.w; tall = at.h; middle = at.y + at.h / 2;
+    }
+    const float fit = std::min({1.f, (to.width - 8) / wide, (close - 8) / tall});
+    PutHit({to, to.width / 2.f - W / 2 * fit, below + close / 2 - middle * fit, fit}, look, damage::kFront, W, H);
+}
+
+// Top: a message in its place. Below: the same at its real size, if it fits.
+void DrawMessage(Canvas &to, const Shrunk &screen, float below, float close, float W, float H, const preview::Value &value) {
+    const messages::Look look = messages::ReadLook(value);
+    const float step = chat::UsualHome(H).step * look.scale;
+    const letters::Words words = letters::Write("Terrorists Win!", std::max(6, static_cast<int>(lroundf(step))));
+    std::vector<messages::Line> lines{{static_cast<float>(words.width)}};
+    const hud::Area plate = messages::Place(look, W, H, step, lines);
+    const auto put = [&](const Shrunk &on) {
+        if (look.background > 0) on.Box(plate.x, plate.y, plate.w, plate.h, {12, 14, 18, look.background});
+        on.Text(words, lines[0].x, lines[0].y, std::max(1.f, roundf(look.scale)), look.colour);
+    };
+    put(screen);
+    const float fit = std::min({1.f, (to.width - 8) / plate.w, (close - 8) / plate.h});
+    put({to, roundf(to.width / 2.f - (plate.x + plate.w / 2) * fit), roundf(below + close / 2 - (plate.y + plate.h / 2) * fit), fit});
+}
+
 // Top: your whole screen with every part in its place. Below: the part you are changing, at its real size if it fits.
 void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
     if (!g_numbers.tried) { g_numbers.tried = true; ReadSprite("sprites/640hud7.spr", g_numbers.width, g_numbers.height, g_numbers.rgb); }
@@ -525,7 +635,13 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         else if (y >= below && y < below + kClose) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / kClose, 0));
         else to.Clear(x, y);
     }
-    const int chosen = std::clamp(static_cast<int>(value("OxetHudPart")) - 1, 0, hud::kParts - 1);
+    const int page = static_cast<int>(value("OxetHudPart")), chosen = std::clamp(page - 1, 0, hud::kParts - 1);
+    const auto others = [&] {   // the last two in the list are not parts of the HUD itself
+        if (page <= hud::kParts) return false;
+        const Shrunk screen{to, static_cast<float>(left), 0, small};
+        (page == hud::kParts + 1 ? DrawHits : DrawMessage)(to, screen, static_cast<float>(below), kClose, W, H, value);
+        return true;
+    };
     const hud::Look look = hud::ReadLook(value);
     if (value("hud_style") < .5f) {
         hud::Area box[hud::kParts];
@@ -533,6 +649,7 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         hud::GameBoxes(W, H, box);
         hud::MoveGame(look, box, W, H, false, move);
         for (int i = 0; i < hud::kParts; i++) PutGameHud(to, GameHud(i, screenWidth, screenHeight), look, i, left + (move[i].x - box[i].x * move[i].scale) * small, (move[i].y - box[i].y * move[i].scale) * small, move[i].scale * small);
+        if (others()) return;
         const std::vector<Own> one = GameHud(chosen, screenWidth, screenHeight);
         int x0 = one[0].x, x1 = 0;
         for (const Own &p : one) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x + p.w); }
@@ -544,6 +661,7 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
     state.part[hud::kHealth] = {true, 100}; state.part[hud::kArmor] = {true, 100}; state.part[hud::kArmor].icon = 1;
     state.part[hud::kAmmo] = {true, 30, 90}; state.part[hud::kMoney] = {true, 3450}; state.part[hud::kTimer] = {true, 1, 45};
     PutQuads(to, hud::Compose(state, look, W, H), static_cast<float>(left), 0, small);
+    if (others()) return;
     // Around the middle of a screen of the real size, so everything keeps its real size too.
     const std::vector<hud::Quad> one = hud::Compose(state, look, W, H, chosen);
     float x0 = W, x1 = 0, y0 = H, y1 = 0;
@@ -652,48 +770,6 @@ void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::
     const float high = step + lines[0].tall, fit = std::min({1.f, (to.width - 16) / (widest + 12 * look.scale), (kClose - 8) / (high + 8 * look.scale)});
     put(lines, bits, (to.width - widest * fit) / 2, below + (kClose - high * fit) / 2, fit);
 }
-
-// ---------- your whole screen, and something up close below it ----------
-struct TwoViews { float small; int left, below; };   // small: how much smaller the screen is than the real one
-TwoViews DrawTwoViews(Canvas &to, float W, float H, int close) {
-    constexpr int space = 6;
-    const float small = std::min(to.width / W, (to.height - close - space) / H);
-    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
-    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
-        const int sx = x - left;
-        if (y < tall && sx >= 0 && sx < wide) {
-            const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
-            to.Put(x, y, edge ? Colour{20, 22, 18} : Scene((sx * 2.f - wide) / wide, (y * 2.f - tall) / wide, 0));
-        }
-        else if (y >= below && y < below + close) to.Put(x, y, Scene((x * 2.f - to.width) / to.width, .35f + (y - below) * .5f / close, 0));
-        else to.Clear(x, y);
-    }
-    return {small, left, below};
-}
-// Draws with places in the screen's pixels. x0 and y0 are where the left top of the screen would be.
-struct Shrunk {
-    Canvas &to;
-    float x0, y0, fit;
-    template <class F> void Blend(float x, float y, float w, float h, hud::Colour c, const F &solid) const {   // solid: how much of each pixel, from its place in the box
-        const float l = x0 + x * fit, t = y0 + y * fit;
-        for (int j = std::max(0, static_cast<int>(floorf(t))); j < std::min(to.height, static_cast<int>(ceilf(t + h * fit))); j++) for (int i = std::max(0, static_cast<int>(floorf(l))); i < std::min(to.width, static_cast<int>(ceilf(l + w * fit))); i++) {
-            constexpr int kFine = 4;
-            float sum = 0;
-            for (int n = 0; n < kFine * kFine; n++) {
-                const float u = (i + (n % kFine + .5f) / kFine - l) / fit, v = (j + (n / kFine + .5f) / kFine - t) / fit;
-                if (u >= 0 && v >= 0 && u < w && v < h) sum += solid(u, v);
-            }
-            if (to.Shows(i, j)) to.Put(i, j, Mix(to.Get(i, j), {c.r, c.g, c.b}, sum / (kFine * kFine) * c.a));
-        }
-    }
-    void Box(float x, float y, float w, float h, hud::Colour c) const { Blend(x, y, w, h, c, [](float, float) { return 1.f; }); }
-    void Text(const letters::Words &word, float x, float y, float shadow, hud::Colour colour) const {
-        const auto ink = [&](float u, float v) { return word.ink[static_cast<size_t>(v) * word.width + static_cast<size_t>(u)] / 255.f; };
-        const float w = static_cast<float>(word.width), h = static_cast<float>(word.height);
-        Blend(x + shadow, y + shadow, w, h, {0, 0, 0, 1}, ink);
-        Blend(x, y, w, h, colour, ink);
-    }
-};
 
 // ---------- FPS and ping ----------
 // Top: your whole screen with the numbers in their place. Below: the same at its real size, if it fits.
@@ -851,7 +927,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         [] { std::vector<const char *> n = {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha", "OxetCrosshairPart"}; n.insert(n.end(), scope::SettingNames().begin(), scope::SettingNames().end()); return n; }(),
         {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
-        [] { std::vector<const char *> n = hud::SettingNames(); n.push_back("OxetHudPart"); return n; }(),
+        [] { std::vector<const char *> n = hud::SettingNames(); for (const auto *more : {&damage::SettingNames(), &messages::SettingNames()}) n.insert(n.end(), more->begin(), more->end()); n.insert(n.end(), {"OxetHudPart", "radar_style", "radar_scale", "radar_x", "radar_y"}); return n; }(),
         {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
         killfeed::SettingNames(),
         stats::SettingNames(),
@@ -899,7 +975,7 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
 }
 
 void preview::Forget() {
-    g_weapon = {}; g_radar = {}; g_numbers = {}; g_weapons = {}; g_puff = {};
+    g_weapon = {}; g_radar = {}; g_numbers = {}; g_weapons = {}; g_puff = {}; g_marks = {};
     g_shop.clear();
     g_drawnKind = -1; g_lastMoves[0] = g_lastMoves[1] = -1; g_moveUntil = 0;
 }

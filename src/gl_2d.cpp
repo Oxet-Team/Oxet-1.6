@@ -73,11 +73,11 @@ void gl2d::Resized::At(float x, float y, float scale) {
 }
 
 void gl2d::Resized::Picture(HSPRITE sprite, int frame, const rect_s &from, int r, int g, int b) {
-    if (scale_ != 1 && std::none_of(smoothed_.begin(), smoothed_.end(), [&](const Smoothed &s) { return s.sprite == sprite; })) {
+    if (scale_ != 1 && std::none_of(smoothed_.begin(), smoothed_.end(), [&](const Smoothed &s) { return s.sprite == sprite && s.frame == frame; })) {
         // Drawing it once in black changes nothing on the screen, but tells which texture it is.
         engine_->pfnSPR_Set(sprite, 0, 0, 0);
         engine_->pfnSPR_DrawAdditive(frame, 0, 0, &from);
-        Smoothed s{sprite, 0, GL_NEAREST, GL_NEAREST};
+        Smoothed s{sprite, frame, 0, GL_NEAREST, GL_NEAREST};
         gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &s.texture);
         gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &s.smaller); gl.glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &s.bigger);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

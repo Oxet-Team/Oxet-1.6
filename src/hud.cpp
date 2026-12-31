@@ -13,9 +13,9 @@ namespace {
 using namespace hud;
 const cl_enginefunc_t *g_engine;
 
-Setting style{"hud_style", "0", 0, 1, "0 is the game's own numbers, 1 is Oxet's"};
+Setting style{"hud_style", "0", 0, 3, "0 is the game's own numbers, 1 is Oxet's, 2 is like CS:GO, 3 is like CS2"};
 Setting size{"hud_scale", "1", .5f, 3, "size of everything"};
-Setting background{"hud_background", "110", 0, 255, "dark plate behind each part of Oxet's, 0 is none"};
+Setting background{"hud_background", "110", 0, 255, "dark plate behind each part, 0 is none. Not for the game's own"};
 Setting same{"hud_same_color", "1", 0, 1, "1 uses the next three colours for every part"};
 Setting red{"hud_red", "255", 0, 255, "colour"};
 Setting green{"hud_green", "176", 0, 255, "colour"};
@@ -287,7 +287,7 @@ void DrawGame() {
 
 // ---------- console ----------
 void ShowSettings() {
-    g_engine->pfnConsolePrint("\nYour own HUD. Everything here works with the game's own numbers. Type hud_style 1 for Oxet's.\n\n");
+    g_engine->pfnConsolePrint("\nYour own HUD. Everything here works with the game's own numbers. Type hud_style 1 for Oxet's, 2 for one like CS:GO's\nand 3 for one like CS2's. Those two have their own places and colors. What you change here goes before those.\n\n");
     Each([](const Setting &s) { s.Print(g_engine); });
     g_engine->pfnConsolePrint("\n  hud_color            one colour for every part, for example: hud_color 0 255 255\n  hud_health_color     a colour for one part. The same for armor, ammo, money and timer\n  hud_reset            puts everything back to normal\n\n");
 }
@@ -309,6 +309,11 @@ template <int P> void ColourOne() {
 Look hud::ReadLook(const Value &value) {
     Look look;
     look.background = value(background.name) / 255;
+    look.style = static_cast<int>(value(style.name) + .5f);
+    // CS:GO's money goes under the radar: the game's own, of 128 pixels, or Oxet's if that is on the left.
+    const float round = value("radar_scale") / 5, space = 1 / 90.f;
+    if (value("radar_style") < .5f) look.radarPixels = 134;
+    else if (value("radar_x") < 25 && value("radar_y") < 50) { look.radarShare = space + round + (1 - 2 * space - round) * value("radar_y") / 100; look.radarPixels = 10; }
     const bool one = value(same.name) >= .5f;
     for (int i = 0; i < kParts; i++) {
         const auto of = [&](Field f) { return value(part[i][f].name); };

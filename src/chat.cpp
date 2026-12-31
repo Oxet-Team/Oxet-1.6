@@ -44,7 +44,7 @@ struct Piece {
     Ink ink;
 };
 cl_enginefunc_t g_next;    // what was in the list before us
-void *g_surface;
+letters::Measure g_measure;
 SCREENINFO g_screen;
 bool g_on, g_open;         // open: the game is drawing its chat right now
 Look g_look;
@@ -53,14 +53,6 @@ float g_top;               // where the first message is now, 0 without any
 unsigned g_font;
 Ink g_ink;
 std::vector<std::vector<Piece>> g_lines;
-
-// Two functions of VGUI_Surface026, the ones the game measures its letters with.
-int LetterHeight(unsigned font) { return reinterpret_cast<int(__thiscall *)(void *, unsigned)>((*static_cast<void ***>(g_surface))[62])(g_surface, font); }
-int LetterWidth(unsigned font, int letter) {
-    int before = 0, wide = 0, after = 0;
-    reinterpret_cast<void(__thiscall *)(void *, unsigned, int, int *, int *, int *)>((*static_cast<void ***>(g_surface))[63])(g_surface, font, letter, &before, &wide, &after);
-    return before + wide + after;
-}
 
 void Close() {   // what comes now is not chat
     if (!g_open) return;
@@ -92,14 +84,14 @@ bool Starts(int x, int y) {   // begins a new piece, if one can be here
 }
 int DrawLetter(int x, int y, int letter, unsigned font) {
     if (g_open) {
-        if (g_ink.fresh && g_lines.empty()) { g_font = font; g_home.step = static_cast<float>(std::max(1, LetterHeight(font))); }
+        if (g_ink.fresh && g_lines.empty()) { g_font = font; g_home.step = static_cast<float>(std::max(1, g_measure.Height(font))); }
         bool ours = font == g_font && g_ink.set;
         if (ours && g_ink.fresh) ours = Starts(x, y);
         else if (ours) ours = !g_lines.empty() && g_lines.back().back().y == y && g_lines.back().back().end == x;
         if (ours) {
             g_ink.fresh = false;
             Piece &p = g_lines.back().back();
-            const int wide = LetterWidth(font, letter);
+            const int wide = g_measure.Width(font, letter);
             p.text += static_cast<wchar_t>(letter); p.at.push_back(x); p.end = x + wide;
             return wide;
         }
@@ -295,7 +287,7 @@ void chat::BeforeRedraw(void *surface) {
     g_screen.iSize = sizeof g_screen;
     const bool known = g_engine->pfnGetScreenInfo(&g_screen) && g_screen.iHeight >= 100;
     SetTime();
-    g_surface = surface;
+    g_measure = {surface};
     g_look = ReadLook(Now);
     g_lines.clear(); g_ink = {}; g_open = false; g_top = 0;
     g_on = known && surface && !g_look.plain;

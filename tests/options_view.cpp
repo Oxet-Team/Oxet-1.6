@@ -386,6 +386,14 @@ int main(int argc, char **argv) {
     pick("OxetHudPart", 0); Virtual(173, find("hud_same_color"), false); frame(); pick("OxetHudPart", 3); frame(); Check(seen("hud_ammo_red"), "with its own colour it gets colour sliders");
     slide("hud_ammo_green", 0); slide("hud_ammo_blue", 0); example("example_hud_red");
     Virtual(173, find("hud_same_color"), true); pick("OxetHudPart", 0);
+    const auto oxetBefore = example("example_hud_before"); pick("hud_style", 2); const auto csgo = example("example_hud_csgo"); pick("hud_style", 3); const auto cs2 = example("example_hud_cs2"); Check(csgo != oxetHud && cs2 != csgo && cs2 != oxetHud && seen("hud_background"), "each HUD style looks different");
+    pick("OxetHudPart", 1); example("example_hud_cs2_health"); pick("hud_style", 2); example("example_hud_csgo_health"); pick("hud_style", 0);
+    pick("OxetHudPart", 6); const auto marks = example("example_hits"); Check(marks != gameHud && seen("damage_scale") && seen("damage_red") && !seen("messages_x") && !seen("hud_scale") && !seen("hud_timer_x"), "damage direction has its own sliders");
+    slide("damage_blue", 255); Check(example("example_hits_blue") != marks, "the marks change colour"); slide("damage_blue", 0); pick("damage_style", 1); const auto arcs = example("example_hits_arcs"); Check(arcs != marks, "arcs look different"); slide("damage_scale", 2); slide("damage_distance", .5f); Check(example("example_hits_arcs2") != arcs, "and change with the sliders");
+    slide("damage_scale", 1); slide("damage_distance", 1); pick("damage_style", 0); Check(example("example_hits_back") == marks, "and back to the game's own");
+    pick("OxetHudPart", 7); const auto message = example("example_message"); Check(message != marks && seen("messages_x") && seen("messages_blue") && !seen("damage_scale"), "round messages have their own sliders");
+    slide("messages_scale", 2); slide("messages_y", 10); slide("messages_background", 140); slide("messages_blue", 200); Check(example("example_message2") != message, "and the example follows them");
+    slide("messages_scale", 1); slide("messages_y", 35); slide("messages_background", 0); slide("messages_blue", 30); pick("OxetHudPart", 0); pick("hud_style", 1); Check(example("example_hud_back") == oxetBefore, "the HUD is as before");
     // The killfeed: one list chooses what the colour sliders are for.
     Call(g_v->setTab, sections, 5);
     const auto feed = example("example_killfeed"); Check(seen("killfeed_ct_red") && !seen("killfeed_t_red") && !seen("killfeed_me_blue") && seen("killfeed_time"), "at first the colour sliders are for CT names");

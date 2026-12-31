@@ -14,10 +14,12 @@ The first plan was too much at once. We build one small group of console command
 | 3 | Map radar: size, place, zoom, turning, shape | Built. Not yet tried in play |
 | Extra | Your own body in first person | Built. Not yet tried in play |
 | Extra | Ray tracing | Built. Not yet tried in play |
-| Extra | Your own HUD: health, armor, ammo, money and timer, in the game's look or Oxet's | Built. Not yet tried in play |
+| Extra | Your own HUD: health, armor, ammo, money and timer, in the game's look, Oxet's, or like CS:GO or CS2 | Built. Not yet tried in play |
 | Extra | Scope crosshair for sniper rifles: the old one off, length, gaps, thickness, outline, colour, a dot with its own colour | Built. Not yet tried in play |
 | Extra | Killfeed: place, size, time, colors, a box around your own kills | Built. Not yet tried in play |
 | Extra | Chat: place, size, time, colors, the line you type in | Built. Not yet tried in play |
+| Extra | Damage direction: size, distance, color, or arcs | Built. Not yet tried in play |
+| Extra | Round messages: place, size, time, color | Built. Not yet tried in play |
 | Extra | Buy menu: the game's own, a list for the number keys, a wheel or columns | Built. Not yet tried in play |
 | Extra | FPS and ping instead of net_graph, with loss and choke if you want them | Built. Not yet tried in play |
 | Extra | Saving, loading and sharing setups, and crosshair codes | Built. Not yet tried in play |
@@ -230,7 +232,7 @@ Milestone 1 is the first mod code on purpose: it proves the compatibility promis
 
 ## 10. GitHub
 
-Private repository for now. It holds this plan, the mockup, our source, the build instructions and Valve's SDK licence. It never contains Valve's own DLLs or game files.
+Public repository. It holds this plan, the mockup, our source, the build instructions and Valve's SDK licence. It never contains Valve's own DLLs or game files.
 
 ## 11. Decisions made
 
@@ -238,7 +240,7 @@ Private repository for now. It holds this plan, the mockup, our source, the buil
 - Restart: console commands first, in small steps. The interface comes later.
 - Settings go in one separate Oxet tab in the game's own Options window for now. The old crosshair settings leave the Multiplayer tab.
 - It is called viewmodel position, not weapon position.
-- Name: Oxet 1.6. GitHub: private for now.
+- Name: Oxet 1.6. GitHub: public.
 - A mockup of the whole interface comes first: main menu, server browser, settings, in-match HUD and everything between.
 
 Still open: the final feature list, which the mockup should help settle.

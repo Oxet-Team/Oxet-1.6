@@ -4,6 +4,8 @@
 #include "hud.h"
 #include "buymenu.h"
 #include "chat.h"
+#include "damage.h"
+#include "messages.h"
 #include "killfeed.h"
 #include "letters.h"
 #include "scope.h"
@@ -56,7 +58,7 @@ cvar_t *Var(const char *name, const char *value = "0") {
 }
 
 // ---------- the engine's pictures ----------
-struct Picture { std::string name; int width = 256, height = 256; GLuint texture = 0; };
+struct Picture { std::string name; int width = 256, height = 256; GLuint texture = 0; std::vector<Picture> frames; };   // frames: only for the hit marks, the others have one
 std::vector<Picture> g_pictures(1);
 struct { int sprite, r, g, b; } g_ink;
 int g_drawn, g_lines, g_letters;   // what reached the engine
@@ -65,6 +67,22 @@ HSPRITE LoadSprite(const char *name) {
     Picture p; p.name = name;
     std::ifstream file(g_game + "/cstrike/" + name, std::ios::binary);
     std::vector<uint8_t> f((std::istreambuf_iterator<char>(file)), {});
+    if (f.empty() && std::string(name).ends_with("_pain.spr")) {
+        std::ifstream base(g_game + "/valve/" + name, std::ios::binary);
+        f.assign((std::istreambuf_iterator<char>(base)), {});
+        const size_t colours = f.size() > 42 ? f[40] | f[41] << 8 : 0;
+        for (size_t at = 42 + colours * 3; at + 20 < f.size();) {
+            Picture one; one.name = name; memcpy(&one.width, &f[at + 12], 4); memcpy(&one.height, &f[at + 16], 4); at += 20;
+            std::vector<uint8_t> rgb;
+            for (int i = 0; i < one.width * one.height; i++) { const auto *c = &f[42 + f[at + i] * 3]; rgb.insert(rgb.end(), c, c + 3); }
+            glGenTextures(1, &one.texture); glBindTexture(GL_TEXTURE_2D, one.texture); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, one.width, one.height, 0, GL_RGB, GL_UNSIGNED_BYTE, rgb.data());
+            at += static_cast<size_t>(one.width) * one.height;
+            p.frames.push_back(one);
+        }
+        f.clear();
+    }
     if (f.size() > 42) {
         const size_t colours = f[40] | f[41] << 8, frame = 42 + colours * 3;
         memcpy(&p.width, &f[frame + 12], 4); memcpy(&p.height, &f[frame + 16], 4);
@@ -78,8 +96,13 @@ HSPRITE LoadSprite(const char *name) {
     return static_cast<HSPRITE>(g_pictures.size()) - 1;
 }
 void Box(int x, int y, int w, int h) { glVertex2i(x, y); glVertex2i(x + w, y); glVertex2i(x + w, y + h); glVertex2i(x, y + h); }
-void DrawSprite(int, int x, int y, const rect_s *r) {
-    const Picture &p = g_pictures[g_ink.sprite];
+struct Shown { int frame, x, y, r, g, b; bool operator==(const Shown &) const = default; };
+std::vector<Shown> g_marks;        // the hit marks that reached the engine
+const Picture &Frame(int sprite, int n) { const Picture &p = g_pictures[sprite]; return n >= 0 && n < static_cast<int>(p.frames.size()) ? p.frames[n] : p; }
+void DrawSprite(int n, int x, int y, const rect_s *r) {
+    const Picture &p = Frame(g_ink.sprite, n);
+    const rect_s whole{0, p.width, 0, p.height};
+    if (&p != &g_pictures[g_ink.sprite]) { g_marks.push_back({n, x, y, g_ink.r, g_ink.g, g_ink.b}); if (!r) r = &whole; }
     if (r && p.name.find("hud") != std::string::npos && (g_ink.r || g_ink.g || g_ink.b)) g_drawn++;
     if (!p.texture || !r) return;
     const float u0 = float(r->left) / p.width, v0 = float(r->top) / p.height, u1 = float(r->right) / p.width, v1 = float(r->bottom) / p.height;
@@ -255,7 +278,7 @@ int main(int argc, char **argv) {
     engine.pfnAddCommand = reinterpret_cast<decltype(engine.pfnAddCommand)>(+[](char *n, void (*f)()) { g_commands[n] = f; return 1; });
     engine.Cmd_Argc = [] { return static_cast<int>(g_typed.size()); }; engine.Cmd_Argv = [](int i) { return const_cast<char *>(g_typed.at(i).c_str()); };
     engine.pfnSPR_Load = LoadSprite; engine.pfnSPR_GetList = List;
-    engine.pfnSPR_Frames = [](HSPRITE) { return 8; }; engine.pfnSPR_Height = [](HSPRITE s, int) { return g_pictures[s].height; }; engine.pfnSPR_Width = [](HSPRITE s, int) { return g_pictures[s].width; };
+    engine.pfnSPR_Frames = [](HSPRITE) { return 8; }; engine.pfnSPR_Height = [](HSPRITE s, int n) { return Frame(s, n).height; }; engine.pfnSPR_Width = [](HSPRITE s, int n) { return Frame(s, n).width; };
     engine.pfnSPR_Set = [](HSPRITE s, int r, int g, int b) { g_ink = {s, r, g, b}; };
     engine.pfnSPR_Draw = engine.pfnSPR_DrawHoles = engine.pfnSPR_DrawAdditive = DrawSprite;
     engine.pfnSetCrosshair = [](HSPRITE s, wrect_t from, int, int, int) { g_crosshair = {s, from}; };
@@ -278,7 +301,7 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); damage::SetEngine(&engine); damage::Register(); damage::WrapEngine(&list); messages::SetEngine(&engine); messages::Register(); messages::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
     effects::HookSmoke();
 
@@ -311,8 +334,8 @@ int main(int argc, char **argv) {
         // Sky, a wall and sand, so the picture has bright and dark places.
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
-        g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); stats::AfterRedraw(); buymenu::AfterRedraw(0);
+        g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); g_marks.clear(); windows = &quietTable;
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); damage::BeforeRedraw(); messages::BeforeRedraw(&g_surface); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); damage::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); messages::AfterRedraw(); stats::AfterRedraw(); buymenu::AfterRedraw(0);
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -547,6 +570,95 @@ int main(int argc, char **argv) {
         g_commands.at("chat_reset")(); Check(Var("chat_ct_red")->value == 153 && Var("chat_red")->value == 255, "chat_reset"); quietNow();
     }
 
+    // Where you were hit from. The game works out the side from where you look and where it came from.
+    {
+        const auto normal_ = [&] { for (const char *n : damage::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto hit = [&](int x, int y) {   // from there, in steps of an eighth
+            std::vector<int> d{0, 40, 2, 0, 0, 0}; for (int v : {x * 8, y * 8, 0}) { d.push_back(v & 255); d.push_back(v >> 8 & 255); }
+            Send("Damage", d);
+        };
+        const auto quietNow = [&] { for (int i = 0; i < 60; i++) { g_now += .1f; redraw(); } };
+        const auto freshly = [&](int x, int y) { quietNow(); hit(x, y); return still(); };
+        const auto before_ = engine.COM_LoadFile;
+        engine.COM_LoadFile = [](char *name, int, int *n) -> byte * {
+            std::ifstream file(g_game + "/valve/" + name, std::ios::binary); if (!file) return nullptr;
+            const std::vector<char> f((std::istreambuf_iterator<char>(file)), {}); byte *b = static_cast<byte *>(malloc(f.size() + 1)); memcpy(b, f.data(), f.size()); if (n) *n = static_cast<int>(f.size()); return b;
+        };
+        engine.COM_FreeFile = [](void *b) { free(b); };
+        Send("Health", {100}); normal_(); quietNow(); Check(g_marks.empty(), "no hit marks before you are hit"); const Pixels none = still();
+        constexpr int kFrom[4][2] = {{900, 0}, {0, -900}, {-900, 0}, {0, 900}};   // in front, right, behind, left
+        std::vector<Shown> theirs_[4];
+        for (int i = 0; i < 20; i++) { g_now += .1f; redraw(); }
+        for (int s = 0; s < 4; s++) { const Pixels p = freshly(kFrom[s][0], kFrom[s][1]); theirs_[s] = g_marks; if (!s) { save("hit_game", p); show("the game's mark in front", area(none, p)); } for (const Shown &m : g_marks) printf("  side %d: picture %d at %d %d, %d %d %d\n", s, m.frame, m.x, m.y, m.r, m.g, m.b); Check(g_marks.size() == 1 && g_marks[0].frame == s, "the game shows one mark, on the right side"); }
+        // Held back and drawn again must be the same. 254 is as good as solid.
+        set("damage_alpha", 254); for (int s = 0; s < 4; s++) { const Pixels p = freshly(kFrom[s][0], kFrom[s][1]); int most = 0; normal_(); const Pixels own_ = freshly(kFrom[s][0], kFrom[s][1]); set("damage_alpha", 254); for (size_t i = 0; i < p.size(); i++) most = std::max(most, abs(p[i] - own_[i])); Check(most <= 6 && area(none, p) == area(none, own_), "held back and drawn again, a mark looks the same, off by " + std::to_string(most)); }
+        normal_(); set("damage_distance", .5f); { const auto a = area(none, freshly(900, 0)); show("closer", a); Check(a[3] > H / 2 - 60 && a[3] <= H / 2, "closer to the middle"); }
+        normal_(); set("damage_scale", 2); set("damage_red", 0); set("damage_green", 120); set("damage_blue", 255); { const Pixels p = freshly(0, 900); save("hit_big", p); const auto a = area(none, p); show("bigger, from the left", a); Check(a[2] < W / 2 && a[3] - a[1] > 180, "twice as big and on the same side"); int blue_ = 0, red_ = 0; for (size_t i = 0; i < p.size(); i += 3) { blue_ += p[i + 2] > none[i + 2] + 60; red_ += p[i] > none[i]; } Check(blue_ > 500 && !red_, "and in your colour"); }
+        // The same red, once from the game's picture and once from Oxet's copy of it.
+        normal_(); set("damage_scale", 1); { const Pixels a = freshly(900, 0); set("damage_blue", 1); const Pixels b = freshly(900, 0); int most = 0; for (size_t i = 0; i < a.size(); i++) most = std::max(most, abs(a[i] - b[i])); Check(area(none, b)[2] > 0 && most <= 8, "Oxet's copy looks like the game's picture, off by " + std::to_string(most)); }
+        normal_(); set("damage_alpha", 0); Check(area(none, freshly(900, 0))[2] == 0, "invisible");
+        normal_(); set("damage_style", 1);
+        for (int s = 0; s < 4; s++) { const Pixels p = freshly(kFrom[s][0], kFrom[s][1]); const auto a = area(none, p); if (!s) save("hit_arc", p); show("an arc", a); const int cx = (a[0] + a[2]) / 2 - W / 2, cy = (a[1] + a[3]) / 2 - H / 2; Check(g_marks.empty() && (s == 0 ? cy < 0 && abs(cx) < 3 : s == 1 ? cx > 0 && abs(cy) < 3 : s == 2 ? cy > 0 && abs(cx) < 3 : cx < 0 && abs(cy) < 3), "an arc on the right side, in place of the game's"); }
+        quietNow(); hit(900, 0); hit(0, -900); hit(-900, 0); hit(0, 900); set("damage_scale", 1.5f); save("hit_arcs", still()); int turns = 0; while (area(none, redraw())[2] > 0 && turns < 200) { g_now += .01f; turns++; } Check(turns > 3 && turns < 60, "arcs go away like the game's, after " + std::to_string(turns)); { normal_(); quietNow(); hit(900, 0); int t2 = 0; do { redraw(); g_now += .01f; t2++; } while (!g_marks.empty() && t2 < 200); Check(abs(t2 - turns) <= 3, "after the same time, " + std::to_string(t2)); }
+        normal_(); quietNow(); Check(still() == none && glGetError() == 0, "nothing stays behind, and no drawing errors in the hit marks");
+        set("damage_style", 1); Var("hud_draw")->value = 0; hit(900, 0); still(); Check(g_marks.empty(), "hud_draw 0 hides them too"); Var("hud_draw")->value = 1;
+        g_typed = {"damage_color", "9", "8", "7"}; g_commands.at("damage_color")(); Check(Var("damage_red")->value == 9 && Var("damage_blue")->value == 7, "damage_color sets all three");
+        g_commands.at("damage_reset")(); Check(Var("damage_red")->value == 255 && Var("damage_style")->value == 0, "damage_reset"); quietNow(); engine.COM_LoadFile = before_;
+    }
+
+    // The messages in the middle: sent the way a server does.
+    {
+        Var("scr_centertime", "2");
+        const auto normal_ = [&] { for (const char *n : messages::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        const auto tell = [&](const std::string &text) { std::vector<int> d{4}; for (char c : text) d.push_back(static_cast<unsigned char>(c)); for (int i = 0; i < 5; i++) d.push_back(0); windows = &quietTable; Send("TextMsg", d); windows = nullptr; };
+        const auto quietNow = [&] { for (int i = 0; i < 4; i++) { g_now += 20; redraw(); } };
+        normal_(); quietNow(); g_letters2.clear(); const Pixels none = still(); Check(g_letters2.empty(), "no message yet");
+        tell("Terrorists Win!"); const Pixels own_ = still(); save("said_game", own_); const std::vector<Letter> game = g_letters2; const auto at = area(none, own_); show("the game's message", at);
+        Check(game.size() == 30 && game[0].letter == 'T' && !game[0].r && game[15].r == 255 && game[15].g == 180 && game[15].b == 30 && abs(game[0].y - H * 35 / 100) <= 1, "the game's message, first in black and then in orange");
+        set("messages_background", 1); still(); Check(g_letters2 == game, "held back and drawn again, every letter is where it was and in its own colour");
+        g_vars["chat_red"].value = 9; g_vars["killfeed_me"].value = 1; still(); Check(g_letters2 == game, "also together with a changed chat and killfeed"); g_vars["chat_red"].value = 255; g_vars["killfeed_me"].value = 0;
+        normal_(); set("messages_red", 1); set("messages_green", 2); set("messages_blue", 3); still(); Check(g_letters2.size() == 30 && g_letters2[0] == game[0] && g_letters2[15] == Letter{game[15].x, game[15].y, 'T', 1, 2, 3}, "another colour");
+        normal_(); set("messages_y", 0); { const auto a = area(none, still()); show("top", a); Check(a[1] < H / 40 && abs(a[0] + a[2] - W) < 8, "at the top, in the middle"); }
+        set("messages_y", 100); set("messages_x", 100); { const auto a = area(none, still()); show("bottom right", a); Check(a[3] <= H && a[3] > H * .95f && a[2] <= W && a[2] > W * .95f && a[0] > W / 2, "in the bottom right corner, and nothing stays behind"); }
+        normal_(); set("messages_scale", 2); set("messages_background", 130); { const Pixels p = still(); save("said_big", p); const auto a = area(none, p); show("bigger", a); Check(g_letters2.empty() && a[3] - a[1] > 1.7f * (at[3] - at[1]) && abs(a[0] + a[2] - W) < 8, "twice as big, in the middle"); }
+        // More lines, and more than fits.
+        normal_(); tell("The bomb has been planted!\rSecond line\r\rfourth"); const Pixels lines = still(); save("said_lines", lines); const std::vector<Letter> many = g_letters2; set("messages_background", 1); still(); Check(many.size() == 86 && g_letters2 == many, "more lines, also with an empty one, stay where they were, " + std::to_string(many.size()) + " " + std::to_string(g_letters2.size()));
+        tell(std::string(110, 'W')); set("messages_scale", 3); { const auto a = area(none, still()); show("too wide", a); Check(W < 1300 || (a[0] >= 0 && a[2] <= W), "a very long message gets smaller until it fits"); }
+        // Other text there, with other colours, has to go through.
+        normal_(); set("messages_red", 9); g_letters2.clear(); messages::BeforeRedraw(&g_surface); const int y = H * 35 / 100; list.pfnDrawSetTextColor(0, 0, 0); int x = 50; x += list.pfnVGUI2DrawCharacter(x, y, 'A', 5); list.pfnVGUI2DrawCharacter(x, y, 'B', 5); list.pfnDrawSetTextColor(0, 1, 0); list.pfnVGUI2DrawCharacter(50, y, 'A', 5); list.pfnVGUI2DrawCharacter(x, y, 'B', 5); messages::AfterRedraw();
+        Check(g_letters2 == std::vector<Letter>({{50, y, 'A', 0, 0, 0}, {x, y, 'B', 0, 0, 0}, {50, y, 'A', 0, 255, 0}, {x, y, 'B', 0, 255, 0}}), "other text at the same height is drawn as always");
+        // How long they stay.
+        normal_(); quietNow(); tell("one"); g_now += 1.8f; still(); const bool there = !g_letters2.empty(); g_now += .5f; still(); Check(there && g_letters2.empty(), "a message goes after two seconds");
+        set("messages_time", 6); tell("two"); g_now += 5.5f; still(); const bool longer = !g_letters2.empty(); g_now += 1; still(); Check(longer && g_letters2.empty(), "or as long as you say"); Check(Var("scr_centertime")->value == 2, "without changing the game's own number");
+        normal_(); quietNow(); Check(glGetError() == 0, "no drawing errors in the messages");
+        g_typed = {"messages_color", "9", "8", "7"}; g_commands.at("messages_color")(); Check(Var("messages_red")->value == 9 && Var("messages_blue")->value == 7, "messages_color sets all three");
+        g_commands.at("messages_reset")(); Check(Var("messages_red")->value == 255 && Var("messages_y")->value == 35, "messages_reset"); quietNow();
+    }
+
+    // The two other styles of Oxet's HUD.
+    {
+        const auto normal_ = [&] { for (const char *n : SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        Send("Health", {100}); Send("Battery", {75, 0}); Send("ArmorType", {1}); money(3450, 0); weapon("weapon_ak47", 2, 0, 28, 90, 30); Send("RoundTime", {105, 0}); for (int i = 0; i < 100; i++) { g_now += .1f; redraw(); } Send("RoundTime", {105, 0}); redraw();
+        normal_(); for (const char *n : {"health", "armor", "ammo", "money", "timer"}) set((std::string("hud_") + n + "_alpha").c_str(), 0); set("hud_style", 2); const Pixels nothing = still();
+        const auto only = [&](Part part) { static constexpr const char *names[] = {"health", "armor", "ammo", "money", "timer"}; for (const char *n : names) set((std::string("hud_") + n + "_alpha").c_str(), !strcmp(n, names[part]) ? 255.f : 0.f); const auto a = area(nothing, still()); return a; };
+        for (const int s : {2, 3}) {
+            const std::string name = s == 2 ? "csgo" : "cs2";
+            normal_(); set("hud_style", static_cast<float>(s)); save(("style_" + name).c_str(), still());
+            Check(is(LastState().part[kHealth], 100) && g_drawn == 1 && !g_letters, name + ": the game's numbers are gone");
+            std::array<int, 4> at[kParts]; for (int i = 0; i < kParts; i++) { at[i] = only(static_cast<Part>(i)); show((name + " part " + std::to_string(i)).c_str(), at[i]); }
+            for (int i = 0; i < kParts; i++) for (int k = 0; k < i; k++) Check(at[i][0] + 50 * std::max(H, 1080) / 1080 >= at[k][2] || at[k][0] + 50 * std::max(H, 1080) / 1080 >= at[i][2] || at[i][1] >= at[k][3] || at[k][1] >= at[i][3], name + ": parts do not cover each other, " + std::to_string(i) + " " + std::to_string(k));
+            for (const auto &a : at) Check(a[0] >= 0 && a[1] >= 0 && a[2] <= W && a[3] <= H && a[2] > a[0], name + ": on the screen");
+            Check(at[kTimer][1] < 10 && abs(at[kTimer][0] + at[kTimer][2] - W) < 6, name + ": the timer is at the top in the middle");
+            if (s == 2) Check(at[kHealth][0] < 4 && at[kHealth][3] >= H - 2 && at[kAmmo][2] >= W - 2 && at[kAmmo][3] >= H - 2 && at[kMoney][0] < 4 && at[kMoney][1] >= 128 && at[kMoney][3] < H / 2, "csgo: health in the left corner, ammo in the right one, money under the radar");
+            else Check(at[kHealth][2] < W / 2 && at[kArmor][2] < W / 2 && at[kAmmo][0] > W / 2 && at[kAmmo][2] < W * (W < 1000 ? 5 : 4) / (W < 1000 ? 6 : 5) && at[kHealth][0] > W / 12 && at[kMoney][0] < W / 20 && at[kMoney][1] > (W < 1000 ? H / 2 : H * 3 / 4), "cs2: health and armor left of the middle, ammo right of it, money at the bottom left");
+            normal_(); set("hud_style", static_cast<float>(s)); set("hud_health_x", 60); set("hud_health_y", 50); const auto moved = only(kHealth); show("moved", moved); Check(moved[1] > H / 3 && moved[3] < H * 2 / 3 && moved[0] > W / 3, name + ": a part goes where you put it"); Check(only(kAmmo) == at[kAmmo], name + ": and the others stay");
+            normal_(); set("hud_style", static_cast<float>(s)); set("hud_scale", 3); for (int i = 0; i < kParts; i++) { const auto a = only(static_cast<Part>(i)); Check(a[0] >= 0 && a[2] <= W && a[1] >= 0 && a[3] <= H && a[2] > a[0], name + ": the biggest size stays on the screen, " + std::to_string(i) + ": " + std::to_string(a[0]) + " " + std::to_string(a[2]) + ", " + std::to_string(a[1]) + " " + std::to_string(a[3])); }
+            normal_(); set("hud_style", static_cast<float>(s)); set("hud_red", 0); set("hud_green", 200); set("hud_blue", 255); save(("style_" + name + "_blue").c_str(), still());
+            normal_(); set("hud_style", static_cast<float>(s)); const unsigned held = me.iWeaponBits; me.iWeaponBits = 0; redraw(); save(("style_" + name + "_dead").c_str(), still()); { const auto a = only(kTimer); Check(a[1] >= 10, name + ": spectating leaves room for the bar at the top"); } me.iWeaponBits = held; redraw();
+        }
+        normal_(); Var("hud_style")->value = 1; Check(glGetError() == 0, "no drawing errors in the other styles");
+    }
+
     // Commands.
     g_typed = {"hud_color", "0", "200", "255"}; g_commands.at("hud_color")(); Check(Var("hud_red")->value == 0 && Var("hud_blue")->value == 255 && Var("hud_same_color")->value == 1, "hud_color sets every part");
     g_typed = {"hud_ammo_color", "255", "0", "0"}; g_commands.at("hud_ammo_color")();
@@ -762,14 +874,14 @@ int main(int argc, char **argv) {
         }
         // Pictures: Valve's simple ones, and the packed ones that weapon packs have.
         {
-            std::vector<uint8_t> file; const Item &item = Items().front(); buymenu::Picture plain, packed, noAlpha;
+            std::vector<uint8_t> file; const Item &item = Items().front(); buymenu::Picture straight, packed, noAlpha;
             const rt::Loader give = [&](const std::string &, std::vector<uint8_t> &out) { out = file; return true; };
             const auto head = [&](int kind, int bits) { file.assign(18, 0); file[2] = uint8_t(kind); file[12] = 40; file[14] = 3; file[16] = uint8_t(bits); file[17] = 32; };
             const auto dot = [&](int x, bool alpha) { const int v = x < 25 ? 9 : x; for (int c : {v, v + 1, v + 2}) file.push_back(uint8_t(c)); if (alpha) file.push_back(uint8_t(x < 25 ? 200 : 255)); };
             head(2, 32); for (int y = 0; y < 3; y++) for (int x = 0; x < 40; x++) dot(x, true);
-            Check(ReadPicture(give, item, plain) && plain.width == 40 && plain.height == 3, "a plain picture is read");
+            Check(ReadPicture(give, item, straight) && straight.width == 40 && straight.height == 3, "a plain picture is read");
             head(10, 32); for (int y = 0; y < 3; y++) { file.push_back(128 | 24); dot(0, true); file.push_back(14); for (int x = 25; x < 40; x++) dot(x, true); }
-            Check(ReadPicture(give, item, packed) && packed.pixels == plain.pixels, "and a packed one gives the same");
+            Check(ReadPicture(give, item, packed) && packed.pixels == straight.pixels, "and a packed one gives the same");
             file.resize(file.size() - 5); Check(!ReadPicture(give, item, packed), "half a packed picture is refused"); file.resize(18); Check(!ReadPicture(give, item, packed), "an empty one too");
             head(10, 32); for (int i = 0; i < 9; i++) { file.push_back(255); dot(0, true); } Check(ReadPicture(give, item, packed) && packed.pixels.size() == 480, "one that goes on too long stops at the end");
             head(2, 24); for (int i = 0; i < 120; i++) dot(i % 40, false); Check(ReadPicture(give, item, noAlpha) && noAlpha.pixels[3] == 255, "one without see-through parts is solid");

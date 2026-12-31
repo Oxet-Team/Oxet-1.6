@@ -43,7 +43,7 @@ public:
     void At(float x, float y, float scale);   // whatever is drawn at 0, 0 from now on ends up there
     void Picture(HSPRITE sprite, int frame, const rect_s &from, int r, int g, int b);
 private:
-    struct Smoothed { HSPRITE sprite; GLint texture, smaller, bigger; };
+    struct Smoothed { HSPRITE sprite; int frame; GLint texture, smaller, bigger; };
     const cl_enginefunc_t *engine_;
     GLint mode_ = 0;
     float view_[16], scale_ = 1;

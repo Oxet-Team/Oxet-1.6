@@ -37,7 +37,9 @@ Changes to the game's look stay off until you turn them on, so the game looks fa
 | **Viewmodel** | Move and resize the weapon on your screen, and change how much it moves |
 | **Inspect** | Look at your weapon skin with a key, if the skin has an inspect animation |
 | **Map radar** | See the map instead of the green radar, round or square |
-| **HUD** | Move, resize and recolor health, armor, ammo, money and the timer, in the game's look or Oxet's |
+| **HUD** | Move, resize and recolor health, armor, ammo, money and the timer, in the game's look, Oxet's, or one like CS:GO or CS2 |
+| **Damage direction** | Move, resize and recolor the marks that show where you were hit from, or use arcs |
+| **Round messages** | Move, resize and recolor texts such as "Terrorists Win!", and choose how long they stay |
 | **Killfeed** | Move, resize and recolor it, and put a box around your own kills |
 | **Chat** | Move, resize and recolor it, and choose how long messages stay |
 | **Buy menu** | Choose the game's own, a list for the number keys, a wheel like CS:GO or columns like CS2 |
@@ -60,7 +62,8 @@ Changes to the game's look stay off until you turn them on, so the game looks fa
 | `crosshair_style 1` | Your own crosshair |
 | `scope_style 1` | Your own crosshair in sniper scopes |
 | `radar_style 1` | The map radar |
-| `hud_style 1` | Oxet's HUD |
+| `hud_style 1` | Oxet's HUD. `2` is like CS:GO and `3` like CS2 |
+| `damage_style 1` | Arcs that show where you were hit from |
 | `buymenu_style 2` | The buy menu as a wheel |
 | `killfeed_me 1` | A box around your own kills |
 | `stats_fps 1` and `stats_ping 1` | The FPS and ping display |
@@ -92,7 +95,7 @@ For anything else, [open an issue](https://github.com/Oxet-Team/Oxet-1.6/issues)
 
 ## Where it stands
 
-This is version 0.18.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
+This is version 0.19.0, an early one. Each feature passes its own tests outside the game, but not everything has been tried in a real match yet. What comes next is in the [issues](https://github.com/Oxet-Team/Oxet-1.6/issues).
 
 ## For developers
 

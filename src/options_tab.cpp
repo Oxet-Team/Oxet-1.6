@@ -92,7 +92,7 @@ struct Control {
     Kind kind;
     const char *setting, *text;
     int decimals;
-    const char *choices[6];   // for a list: 0, 1, 2, ...
+    const char *choices[8];   // for a list: 0, 1, 2, ...
     int first;                // the number of the first choice
     int group;                // 0 always shows. 1, 2, ... only when that line is chosen in the list above it
 };
@@ -120,7 +120,7 @@ const Section kSections[] = {
     {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
     {"Setups", {20, 290}, {8, 8}, 216, 46},
 };
-const Control kControls[] = {
+constexpr Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
     {0, 0, Kind::List, "rt_quality", "Quality", 0, {"Fast", "Best, much slower"}, 1},
     {0, 0, Kind::Slider, "rt_shadows", "Sun shadows", 1},
@@ -174,8 +174,8 @@ const Control kControls[] = {
     {3, 1, Kind::Check, "radar_rotate", "Turns with you"},
     {3, 1, Kind::Check, "radar_round", "Round"},
 
-    {4, 0, Kind::List, "hud_style", "HUD", 0, {"The game's own", "Oxet"}},
-    {4, 0, Kind::List, kWhichPart, "Change", 0, {"Every part", "Health", "Armor", "Ammo", "Money", "Timer"}},
+    {4, 0, Kind::List, "hud_style", "HUD", 0, {"The game's own", "Oxet", "Like CS:GO", "Like CS2"}},
+    {4, 0, Kind::List, kWhichPart, "Change", 0, {"Every part", "Health", "Armor", "Ammo", "Money", "Timer", "Damage direction", "Round messages"}},
     {4, 0, Kind::Slider, "hud_scale", "Size", 1, {}, 0, 1},
     {4, 0, Kind::Slider, "hud_background", "Background", 0, {}, 0, 1},
     {4, 1, Kind::Check, "hud_same_color", "Same color for all", 0, {}, 0, 1},
@@ -217,6 +217,21 @@ const Control kControls[] = {
     {4, 1, Kind::Slider, "hud_timer_red", "Red", 0, {}, 0, 6},
     {4, 1, Kind::Slider, "hud_timer_green", "Green", 0, {}, 0, 6},
     {4, 1, Kind::Slider, "hud_timer_blue", "Blue", 0, {}, 0, 6},
+    {4, 0, Kind::List, "damage_style", "Marks", 0, {"The game's own", "Arcs"}, 0, 7},
+    {4, 0, Kind::Slider, "damage_scale", "Size", 1, {}, 0, 7},
+    {4, 0, Kind::Slider, "damage_distance", "Distance", 1, {}, 0, 7},
+    {4, 0, Kind::Slider, "damage_alpha", "Opacity", 0, {}, 0, 7},
+    {4, 1, Kind::Slider, "damage_red", "Red", 0, {}, 0, 7},
+    {4, 1, Kind::Slider, "damage_green", "Green", 0, {}, 0, 7},
+    {4, 1, Kind::Slider, "damage_blue", "Blue", 0, {}, 0, 7},
+    {4, 0, Kind::Slider, "messages_x", "Place, left to right", 0, {}, 0, 8},
+    {4, 0, Kind::Slider, "messages_y", "Place, top to bottom", 0, {}, 0, 8},
+    {4, 0, Kind::Slider, "messages_scale", "Size", 1, {}, 0, 8},
+    {4, 0, Kind::Slider, "messages_time", "Seconds shown", 1, {}, 0, 8},
+    {4, 1, Kind::Slider, "messages_background", "Background", 0, {}, 0, 8},
+    {4, 1, Kind::Slider, "messages_red", "Red", 0, {}, 0, 8},
+    {4, 1, Kind::Slider, "messages_green", "Green", 0, {}, 0, 8},
+    {4, 1, Kind::Slider, "messages_blue", "Blue", 0, {}, 0, 8},
 
     {5, 0, Kind::Slider, "killfeed_x", "Place, left to right"},
     {5, 0, Kind::Slider, "killfeed_y", "Place, top to bottom"},
@@ -283,6 +298,8 @@ const Control kControls[] = {
     {9, 1, Kind::Slider, "stats_blue", "Blue"},
     {9, 1, Kind::Check, "stats_warn", "Warn with color"},
 };
+constexpr int kGroups = 9;   // one more than the highest
+static_assert([] { for (const Control &c : kControls) if (c.group < 0 || c.group >= kGroups) return false; return true; }());
 // The last tab, for saving and sharing, has buttons in place of settings.
 constexpr int kSetups = 10;
 struct Button { int x, y, w; const char *command, *text; };
@@ -341,7 +358,7 @@ void ShowGroups() {
     for (int i = 0; i < kCount; i++) {
         const Control &c = kControls[i];
         if (!c.group) continue;
-        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.column == 1) : c.group == (c.section == 1 ? crosshair : c.section == 6 ? chat : colour);
+        bool show = c.section == 4 ? c.group == part && !(same && c.group > 1 && c.group < 7 && c.column == 1) : c.group == (c.section == 1 ? crosshair : c.section == 6 ? chat : colour);
         if (!strcmp(c.setting, "hud_background")) show = show && Chosen("hud_style") >= .5f;   // the game's own has none
         if (g_controls[i]) Virtual(kSetVisible, g_controls[i], show);
         if (g_labels[i]) Virtual(kSetVisible, g_labels[i], show);
@@ -355,7 +372,10 @@ void WriteCaptions() {
         if (s == 1) text = Chosen(kWhichCrosshair) >= .5f ? (Chosen("scope_style") < .5f ? "This is the game's own. In Sniper\nscope, choose Only yours." : "Top: the whole scope.\nBelow: the middle at its real size.") : Chosen("crosshair_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "Shown at its real size.";
         if (s == 2) text = "The AK-47 is an example. This changes every weapon.\nTo inspect your skin: bind v viewmodel_inspect";
         if (s == 3) text = Chosen("radar_style") < .5f ? "This is the game's own.\nChoose Oxet to use yours." : "";
-        if (s == 4) text = Chosen(kWhichPart) >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : "";
+        if (s == 4) {
+            const float part = Chosen(kWhichPart);
+            text = part >= 6.5f ? "The text in the middle,\nsuch as Terrorists Win!" : part >= 5.5f ? "Where you were hit from:\nfront, right, back or left." : part >= .5f && Chosen("hud_same_color") >= .5f ? "Its color is set in Every part." : Chosen("hud_style") >= 1.5f ? "It has its own places and colors,\nuntil you move a slider." : "";
+        }
         if (s == 7) {
             constexpr const char *kAbout[] = {"The game's own. Size and color are for the other three.", "Only the number keys. The mouse keeps aiming.", "Number keys or the mouse. It stays open after you buy.", "Number keys or the mouse. It stays open after you buy."};
             text = kAbout[std::clamp(static_cast<int>(Chosen("buymenu_style")), 0, 3)];
@@ -538,8 +558,8 @@ void AddTab(Panel dialog) {
         g_sections[s] = MakePage(sheet, part.name, g_inner);
         if (!g_sections[s]) continue;
         if (s == kSetups) AddSetups(g_sections[s]);
-        int down[2][8];   // for each group, because they take each other's place
-        for (int i = 0; i < 16; i++) down[i / 8][i % 8] = part.top[i / 8];
+        int down[2][kGroups];   // for each group, because they take each other's place
+        for (int c = 0; c < 2; c++) for (int &from : down[c]) from = part.top[c];
         const int kWidth = part.width;
         for (int i = 0; i < kCount; i++) {
             const Control &c = kControls[i];
@@ -548,7 +568,7 @@ void AddTab(Panel dialog) {
             const Panel parent = g_sections[s];
             const int left = part.left[c.column];
             const int top = down[c.column][c.group];
-            for (int g = 0; g < 8; g++) if (!c.group || g == c.group) down[c.column][g] += c.kind == Kind::Check ? 28 : part.step;
+            for (int g = 0; g < kGroups; g++) if (!c.group || g == c.group) down[c.column][g] += c.kind == Kind::Check ? 28 : part.step;
             if (c.kind == Kind::Check) {
                 g_controls[i] = Make(g_v->kCheck, g_v->sizeCheck, parent, c.setting, c.text, c.setting);
                 if (g_controls[i]) Place(g_controls[i], left, top, kWidth, 24);
