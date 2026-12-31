@@ -32,6 +32,7 @@ Changes to the game's look stay off until you turn them on, so the game looks fa
 
 | | What you can do |
 |---|---|
+| **Complete looks** | Change the whole screen with one click: Classic, CS:GO, CS2 or Minimal. One more click brings your own settings back |
 | **Crosshair** | Set the size, gap, thickness, outline, dot and color. Share it as a short code |
 | **Scope crosshair** | Replace the one in sniper scopes, with your own gaps and a dot in any color |
 | **Viewmodel** | Move and resize the weapon on your screen, and change how much it moves |
@@ -72,6 +73,7 @@ Changes to the game's look stay off until you turn them on, so the game looks fa
 | `bind v viewmodel_inspect` | Inspect your weapon skin with V |
 | `firstperson_body 1` | Your own body when you look down |
 | `rt 1` | Ray tracing |
+| `oxet_look cs2` | A complete look. Also `csgo`, `minimal` and `classic`. `oxet_undo` brings your own settings back |
 | `oxet_save mysetup` | All your settings saved as "mysetup" |
 
 `oxet_help` lists the help command of every group. [COMMANDS.md](COMMANDS.md) explains every command, with its range and normal value.

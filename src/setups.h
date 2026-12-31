@@ -16,6 +16,8 @@ struct Answer { bool ok; std::string text; };   // the text is for the player
 Answer Save(const std::string &name);           // asks again before it replaces one that is already there
 Answer Load(const std::string &name);
 Answer Undo();                                  // your settings from before the last time you loaded something. Again: back
+Answer UseLook(const std::string &name);        // one of the looks that come with Oxet. Undo works for these too
+Answer Reset();                                 // everything in Oxet back to normal
 Answer CopyCrosshair();                         // its code, to the clipboard as well
 Answer LoadCrosshair(const std::string &text);  // the text may have more in it than the code
 Answer PasteCrosshair();

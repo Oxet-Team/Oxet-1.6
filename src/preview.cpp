@@ -98,17 +98,22 @@ void DrawScope(Canvas &to, int screenHeight, const preview::Value &value) {
     lines(floorf(cx), below + kClose / 2.f, 1, below, below + kClose);
 }
 
-void DrawCrosshair(Canvas &to, int screenHeight, const preview::Value &value, double seconds) {
-    if (value("OxetCrosshairPart") >= .5f) { DrawScope(to, screenHeight, value); return; }
-    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++)
-        to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (y * 2.f - to.height) / to.width, 0));
+crosshair::Look CrosshairLook(const preview::Value &value) {
     crosshair::Look look;   // starts out the same as the game's own
-    int gameGap = 5;
     const auto whole = [&](const char *name) { return static_cast<int>(lroundf(value(name))); };
     const int style = whole("crosshair_style");
     if (style) look = {whole("crosshair_size"), whole("crosshair_gap"), whole("crosshair_thickness"), whole("crosshair_outline"), whole("crosshair_dot") != 0, whole("crosshair_t") != 0,
                        whole("crosshair_red"), whole("crosshair_green"), whole("crosshair_blue"), whole("crosshair_alpha")};
     look.spreads = style != 1;
+    return look;
+}
+void DrawCrosshair(Canvas &to, int screenHeight, const preview::Value &value, double seconds) {
+    if (value("OxetCrosshairPart") >= .5f) { DrawScope(to, screenHeight, value); return; }
+    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++)
+        to.Put(x, y, Scene((x * 2.f - to.width) / to.width, (y * 2.f - to.height) / to.width, 0));
+    int gameGap = 5;
+    const int style = static_cast<int>(lroundf(value("crosshair_style")));
+    const crosshair::Look look = CrosshairLook(value);
     if (style == 2) gameGap += static_cast<int>(lroundf(8 * std::clamp(static_cast<float>(sin(seconds * 2.2)) * 1.5f + .5f, 0.f, 1.f)));   // stand, walk, stand
     crosshair::Paint(look, to.width / 2, to.height / 2, gameGap, [&](int x, int y, int w, int h, int r, int g, int b, int a) {
         for (int j = std::max(y, 0); j < std::min(y + h, to.height); j++) for (int i = std::max(x, 0); i < std::min(x + w, to.width); i++)
@@ -315,6 +320,13 @@ void DrawGameRadar(Canvas &to, float left, float top, float size) {
     }
 }
 
+// How big the radar is and where its middle is, in the screen's pixels.
+struct RadarSpot { float radius, dot; Point middle; };
+RadarSpot SpotOf(float W, float H, const preview::Value &value) {
+    const float edge = floorf(H / 90), scale = value("radar_scale"), radius = std::min(floorf(H * scale / 10), std::min(W, H) / 2 - edge);
+    return {radius, std::max(3.f, H / 270 * sqrtf(scale)), {edge + radius + (W - 2 * (edge + radius)) * value("radar_x") / 100, edge + radius + (H - 2 * (edge + radius)) * value("radar_y") / 100}};
+}
+
 // Left: the radar up close. Right: your whole screen, with the radar where it will be and as big as it will be.
 void DrawRadar(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, double seconds) {
     if (!g_radar.tried) ReadRadar();
@@ -335,9 +347,7 @@ void DrawRadar(Canvas &to, int screenWidth, int screenHeight, const preview::Val
         DrawGameRadar(to, close + space + 1.f, 1, g_radar.spriteWidth * small);
         return;
     }
-    const float W = static_cast<float>(screenWidth), H = static_cast<float>(screenHeight), edge = floorf(H / 90), scale = value("radar_scale");
-    const float radius = std::min(floorf(H * scale / 10), std::min(W, H) / 2 - edge), dot = std::max(3.f, H / 270 * sqrtf(scale));
-    const Point middle{edge + radius + (W - 2 * (edge + radius)) * value("radar_x") / 100, edge + radius + (H - 2 * (edge + radius)) * value("radar_y") / 100};
+    const auto [radius, dot, middle] = SpotOf(static_cast<float>(screenWidth), static_cast<float>(screenHeight), value);
     const float big = (close / 2.f - 6) / radius;
     DrawOxetRadar(to, {close / 2.f, close / 2.f}, radius * big, dot * big, value, yaw);
     DrawOxetRadar(to, {close + space + middle.x * small, middle.y * small}, radius * small, std::max(dot * small, .8f), value, yaw);
@@ -606,6 +616,7 @@ void DrawWeapons(Canvas &to, const Shrunk &screen, float below, float close, flo
         }
     };
     put(screen);
+    if (close <= 0) return;
     const weapon_list::Piece &first = list.pieces[0];   // the strip of the chosen one
     const float fit = std::min({1.f, (to.width - 8) / first.w, (close - 8) / first.h});
     const Shrunk up{to, roundf(to.width / 2.f - (first.x + first.w / 2) * fit), roundf(below + close / 2 - (first.y + first.h / 2) * fit), fit};
@@ -648,13 +659,14 @@ void DrawScoreboard(Canvas &to, const Shrunk &screen, float below, float close, 
 }
 
 // Top: your whole screen with every part in its place. Below: the part you are changing, at its real size if it fits.
-void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+// over, here and below: only draw on top of a whole screen that is already there.
+void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, bool over = false) {
     if (!g_numbers.tried) { g_numbers.tried = true; ReadSprite("sprites/640hud7.spr", g_numbers.width, g_numbers.height, g_numbers.rgb); }
     constexpr int kClose = 64, space = 6;
     const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
-    const float small = std::min(to.width / W, (to.height - kClose - space) / H);
-    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
-    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+    const float small = over ? to.width / W : std::min(to.width / W, (to.height - kClose - space) / H);
+    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = over ? 0 : (to.width - wide) / 2, below = tall + space;
+    if (!over) for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         const int sx = x - left;
         if (y < tall && sx >= 0 && sx < wide) {
             const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
@@ -677,7 +689,7 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         hud::GameBoxes(W, H, box);
         hud::MoveGame(look, box, W, H, false, move);
         for (int i = 0; i < hud::kParts; i++) PutGameHud(to, GameHud(i, screenWidth, screenHeight), look, i, left + (move[i].x - box[i].x * move[i].scale) * small, (move[i].y - box[i].y * move[i].scale) * small, move[i].scale * small);
-        if (others()) return;
+        if (over || others()) return;
         const std::vector<Own> one = GameHud(chosen, screenWidth, screenHeight);
         int x0 = one[0].x, x1 = 0;
         for (const Own &p : one) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x + p.w); }
@@ -689,7 +701,7 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
     state.part[hud::kHealth] = {true, 100}; state.part[hud::kArmor] = {true, 100}; state.part[hud::kArmor].icon = 1;
     state.part[hud::kAmmo] = {true, 30, 90}; state.part[hud::kMoney] = {true, 3450}; state.part[hud::kTimer] = {true, 1, 45};
     PutQuads(to, hud::Compose(state, look, W, H), static_cast<float>(left), 0, small);
-    if (others()) return;
+    if (over || others()) return;
     // Around the middle of a screen of the real size, so everything keeps its real size too.
     const std::vector<hud::Quad> one = hud::Compose(state, look, W, H, chosen);
     float x0 = W, x1 = 0, y0 = H, y1 = 0;
@@ -702,13 +714,13 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
 Sheet g_weapons;   // the game's own little pictures of the weapons
 
 // Top: your whole screen with the killfeed in its place. Below: two of its lines up close.
-void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, bool over = false) {
     if (!g_weapons.tried) { g_weapons.tried = true; ReadSprite("sprites/640hud1.spr", g_weapons.width, g_weapons.height, g_weapons.rgb); }
     constexpr int kClose = 64, space = 6;
     const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
-    const float small = std::min(to.width / W, (to.height - kClose - space) / H);
-    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = (to.width - wide) / 2, below = tall + space;
-    for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
+    const float small = over ? to.width / W : std::min(to.width / W, (to.height - kClose - space) / H);
+    const int wide = static_cast<int>(W * small), tall = static_cast<int>(H * small), left = over ? 0 : (to.width - wide) / 2, below = tall + space;
+    if (!over) for (int y = 0; y < to.height; y++) for (int x = 0; x < to.width; x++) {
         const int sx = x - left;
         if (y < tall && sx >= 0 && sx < wide) {
             const bool edge = sx == 0 || y == 0 || sx == wide - 1 || y == tall - 1;
@@ -790,6 +802,7 @@ void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::
     }
     killfeed::Place(look, home, W, H, look.scale, lines);
     put(lines, bits, static_cast<float>(left), 0, small);
+    if (over) return;
 
     // Up close: the first two lines, as big as they really are if they fit.
     lines.pop_back(); bits.pop_back();
@@ -801,11 +814,11 @@ void DrawKillfeed(Canvas &to, int screenWidth, int screenHeight, const preview::
 
 // ---------- FPS and ping ----------
 // Top: your whole screen with the numbers in their place. Below: the same at its real size, if it fits.
-void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, bool over = false) {
     const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
     const stats::Look look = stats::ReadLook(value);
     const int close = look.stacked ? 88 : 64;
-    const TwoViews views = DrawTwoViews(to, W, H, close);
+    const TwoViews views = over ? TwoViews{to.width / W, 0, 0} : DrawTwoViews(to, W, H, close);
     const stats::Layout all = stats::Arrange(look, {{144, 35, 0, 8}}, W, H);   // numbers as they could be
     if (all.bits.empty()) return;
     std::vector<letters::Words> words;
@@ -815,17 +828,18 @@ void DrawStats(Canvas &to, int screenWidth, int screenHeight, const preview::Val
         for (size_t n = 0; n < words.size(); n++) on.Text(words[n], all.bits[n].x, all.bits[n].y, all.shadow, all.bits[n].colour);
     };
     put({to, static_cast<float>(views.left), 0, views.small});
+    if (over) return;
     const float fit = std::min({1.f, (to.width - 12) / all.w, (close - 8) / all.h});
     put({to, roundf((to.width - all.w * fit) / 2) - all.x * fit, roundf(views.below + (close - all.h * fit) / 2) - all.y * fit, fit});
 }
 
 // ---------- chat ----------
 // Top: your whole screen with the chat in its place. Below: two of its messages up close.
-void DrawChat(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
+void DrawChat(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value, bool over = false) {
     constexpr int kClose = 64;
     const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1));
     const chat::Look look = chat::ReadLook(value);
-    const TwoViews views = DrawTwoViews(to, W, H, kClose);
+    const TwoViews views = over ? TwoViews{to.width / W, 0, 0} : DrawTwoViews(to, W, H, kClose);
     const chat::Home home = chat::UsualHome(H);
     const int tall = std::max(6, static_cast<int>(lroundf(home.step * look.scale)));
     const float shadow = std::max(1.f, roundf(look.scale));
@@ -841,6 +855,7 @@ void DrawChat(Canvas &to, int screenWidth, int screenHeight, const preview::Valu
     const float top = chat::Place(look, home, W, look.scale, rows);
     const Shrunk screen{to, static_cast<float>(views.left), 0, views.small};
     put(rows, screen);
+    if (over) return;
     if (look.typing) {
         const chat::Spot spot = chat::Typing(look, home, W, top);
         screen.Text(letters::Write("say :  hello_", static_cast<int>(home.step)), spot.x, spot.y, 1, look.text.r == 255 && look.text.g == 180 ? look.text : hud::Colour{255, 180, 30, 1});   // the engine draws it, so it keeps the console's colour
@@ -950,6 +965,28 @@ void DrawEffects(Canvas &to, const preview::Value &value) {
     for (int y = below; y < below + tall; y++) for (int x = 0; x < to.width; x++) to.Put(x, y, Mix(to.Get(x, y), flash, .75f));
 }
 
+// ---------- everything at once ----------
+// Your screen while you play. The weapon list is only there if it is Oxet's, because the game's own hides between switches.
+void DrawScreen(Canvas &all, int screenWidth, int screenHeight, const preview::Value &value) {
+    const float W = static_cast<float>(std::max(screenWidth, 1)), H = static_cast<float>(std::max(screenHeight, 1)), small = std::min(all.width / W, all.height / H);
+    const int wide = std::max(1, static_cast<int>(W * small)), tall = std::max(1, static_cast<int>(H * small)), left = (all.width - wide) / 2;
+    for (int y = 0; y < all.height; y++) for (int x = 0; x < all.width; x++) all.Clear(x, y);
+    Canvas to{all.pixels + static_cast<size_t>(left) * 4, wide, tall, all.stride};
+    DrawViewmodel(to, value, g_moveUntil + 10);   // standing still
+    const float fit = wide / W;
+    if (!g_radar.tried) ReadRadar();
+    if (value("radar_style") < .5f) DrawGameRadar(to, 0, 0, g_radar.spriteWidth * fit);
+    else { const RadarSpot spot = SpotOf(W, H, value); DrawOxetRadar(to, {spot.middle.x * fit, spot.middle.y * fit}, spot.radius * fit, std::max(spot.dot * fit, .8f), value, 90); }
+    DrawHud(to, screenWidth, screenHeight, value, true);
+    DrawKillfeed(to, screenWidth, screenHeight, value, true);
+    DrawChat(to, screenWidth, screenHeight, value, true);
+    if (value("weapons_style") >= .5f) DrawWeapons(to, {to, 0, 0, fit}, 0, 0, W, H, value);
+    DrawStats(to, screenWidth, screenHeight, value, true);
+    // As small as the rest it would be a speck, so the crosshair keeps its real size.
+    const Shrunk middle{to, floorf(wide / 2.f), floorf(tall / 2.f), 1};
+    crosshair::Paint(CrosshairLook(value), 0, 0, 5, [&](int x, int y, int w, int h, int r, int g, int b, int a) { middle.Box(static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), {static_cast<float>(r), static_cast<float>(g), static_cast<float>(b), a / 255.f}); });
+}
+
 const std::vector<const char *> &SettingsOf(preview::Kind kind) {
     static const std::vector<const char *> all[] = {
         [] { std::vector<const char *> n = {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha", "OxetCrosshairPart"}; n.insert(n.end(), scope::SettingNames().begin(), scope::SettingNames().end()); return n; }(),
@@ -962,6 +999,12 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         chat::SettingNames(),
         buymenu::SettingNames(),
     };
+    static const std::vector<const char *> screen = [] {
+        std::vector<const char *> n;
+        for (const preview::Kind k : {preview::Kind::Crosshair, preview::Kind::Viewmodel, preview::Kind::Radar, preview::Kind::Hud, preview::Kind::Killfeed, preview::Kind::Stats, preview::Kind::Chat}) n.insert(n.end(), all[static_cast<int>(k)].begin(), all[static_cast<int>(k)].end());
+        return n;
+    }();
+    if (kind == preview::Kind::Screen) return screen;
     return all[static_cast<int>(kind)];
 }
 std::vector<float> g_drawn;
@@ -998,6 +1041,7 @@ void preview::Draw(Kind kind, int width, int height, int screenWidth, int screen
     case Kind::Stats: DrawStats(to, screenWidth, screenHeight, value); break;
     case Kind::Chat: DrawChat(to, screenWidth, screenHeight, value); break;
     case Kind::BuyMenu: DrawBuyMenu(to, screenWidth, screenHeight, value); break;
+    case Kind::Screen: DrawScreen(to, screenWidth, screenHeight, value); break;
     }
     g_drawn = std::move(now); g_drawnKind = k; g_drawnAt = seconds;
 }

@@ -337,7 +337,9 @@ int main(int argc, char **argv) {
     }
     Call(g_v->setTab, sheet, tabs - 1);
     const char *names[] = {"video", "crosshair", "viewmodel", "radar", "hud", "killfeed", "chat", "buy", "effects", "stats", "setups"};
-    for (int i = 0; i < 11; i++) { Call(g_v->setTab, sections, i); picture(names[i]); }
+    const auto section = [&](int i) { Call(g_v->setTab, sections, i + 1); };   // the looks stand before the first
+    picture("looks");
+    for (int i = 0; i < 11; i++) { section(i); picture(names[i]); }
 
     const Panel apply = *reinterpret_cast<Panel *>(static_cast<BYTE *>(dialog) + g_v->apply);
     int shown = 0;
@@ -354,7 +356,7 @@ int main(int argc, char **argv) {
     const auto slide = [&](const char *name, float to) { Virtual(134, find(name), static_cast<int>(to * 100), true); };
     const auto pick = [&](const char *name, int item) { Virtual(207, find(name), *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(find(name)) + g_v->listItems) + 0x204 * item + 0x200)); };
     const auto example = [&](const char *name) { picture(name); return g_textures; };
-    Call(g_v->setTab, sections, 1);
+    section(1);
     const auto own = example("example_crosshair_own");
     pick("crosshair_style", 1); slide("crosshair_red", 0); slide("crosshair_green", 255); slide("crosshair_blue", 255); slide("crosshair_size", 12); slide("crosshair_thickness", 2); slide("crosshair_outline", 1);
     Check(example("example_crosshair") != own, "the crosshair example changes with the sliders");
@@ -365,15 +367,15 @@ int main(int argc, char **argv) {
     const auto scoped = example("example_scope"); slide("scope_red", 255); Check(example("example_scope0") == scoped, "it shows the game's own until you choose yours"); pick("scope_style", 1); Check(example("example_scope1") != scoped, "yours shows up"); slide("scope_thickness", 3); slide("scope_outline", 1); slide("scope_gap_x", 0); slide("scope_gap_y", 0); const auto joined = example("example_scope2");
     slide("scope_gap_x", 30); slide("scope_length", 50); example("example_scope3"); pick("OxetCrosshairPart", 2); frame(); Check(visible("scope_dot") && visible("scope_dot_red") && !visible("scope_red") && !visible("crosshair_red"), "the dot has its own page");
     slide("scope_dot", 6); slide("scope_dot_green", 255); Check(example("example_scope4") != joined, "the dot shows in the example"); pick("OxetCrosshairPart", 0); frame();
-    Call(g_v->setTab, sections, 2);
+    section(2);
     const auto held = example("example_viewmodel"); Sleep(100); Check(example("example_viewmodel") == held, "the weapon stands still");
     slide("viewmodel_bob", 2); const auto walking = example("example_walk"); Sleep(200); Check(example("example_walk2") != walking, "it moves for a moment when you change the walking movement");
     slide("viewmodel_bob", 1); slide("viewmodel_offset_x", -3); slide("viewmodel_offset_z", -2); slide("viewmodel_fov", 70); Sleep(4200); Check(example("example_viewmodel2") != held, "the weapon moves with the sliders");
-    Call(g_v->setTab, sections, 3);
+    section(3);
     pick("radar_style", 1); const auto map = example("example_radar"); Sleep(100); Check(example("example_radar") != map, "the radar turns");
     slide("radar_x", 100); slide("radar_scale", 2); slide("radar_range", 2048); example("example_radar2");
     // The HUD: one list chooses which part the sliders are for.
-    Call(g_v->setTab, sections, 4);
+    section(4);
     const auto seen = [&](const char *name) { return Virtual<bool>(30, find(name)); };
     Check(seen("hud_scale") && seen("hud_red") && !seen("hud_health_x") && !seen("hud_timer_red"), "at first the HUD shows what every part shares");
     Check(!seen("hud_background"), "the game's own HUD has no background to change");
@@ -402,34 +404,34 @@ int main(int argc, char **argv) {
     slide("scoreboard_scale", 1.5f); slide("scoreboard_alpha", 90); Check(example("example_board_moved") != modern, "and the example follows"); slide("scoreboard_scale", 1); slide("scoreboard_alpha", 220); Check(example("example_board_back") == modern, "and goes back"); pick("scoreboard_style", 0);
     pick("OxetHudPart", 0); pick("hud_style", 1); Check(example("example_hud_back") == oxetBefore, "the HUD is as before");
     // The killfeed: one list chooses what the colour sliders are for.
-    Call(g_v->setTab, sections, 5);
+    section(5);
     const auto feed = example("example_killfeed"); Check(seen("killfeed_ct_red") && !seen("killfeed_t_red") && !seen("killfeed_me_blue") && seen("killfeed_time"), "at first the colour sliders are for CT names");
     Virtual(173, find("killfeed_me"), true); frame(); const auto boxed = example("example_killfeed_me"); Check(boxed != feed, "the example shows the box around your own kill");
     pick("OxetKillfeedColor", 3); frame(); Check(!seen("killfeed_ct_red") && seen("killfeed_me_red"), "the list switches to the box"); slide("killfeed_me_green", 255); Check(example("example_killfeed_colour") != boxed, "and its colour changes");
     slide("killfeed_scale", 2); slide("killfeed_x", 0); slide("killfeed_y", 100); slide("killfeed_background", 150); example("example_killfeed_moved"); pick("OxetKillfeedColor", 0); frame();
     slide("killfeed_scale", 1); slide("killfeed_x", 100); slide("killfeed_y", 0); slide("killfeed_background", 0);
     // The chat: one list chooses what the colour sliders are for.
-    Call(g_v->setTab, sections, 6);
+    section(6);
     const auto chat = example("example_chat"); Check(seen("chat_red") && !seen("chat_ct_red") && !seen("chat_t_blue") && seen("chat_time"), "at first the colour sliders are for the messages");
     slide("chat_red", 255); slide("chat_green", 255); slide("chat_blue", 255); Check(example("example_chat_white") != chat, "the example shows the colour of the messages"); pick("OxetChatColor", 2); frame(); Check(!seen("chat_red") && seen("chat_t_red"), "the list switches to T names");
     slide("chat_scale", 2); slide("chat_x", 100); slide("chat_y", 40); slide("chat_background", 150); Virtual(173, find("chat_typing"), true); frame(); example("example_chat_moved");
     slide("chat_scale", 1); slide("chat_x", 0); slide("chat_y", 100); slide("chat_background", 0); slide("chat_green", 180); slide("chat_blue", 30); Virtual(173, find("chat_typing"), false); pick("OxetChatColor", 0); frame(); Check(example("example_chat_back") == chat, "and everything can be put back");
     // The buy menu: every style has its own example.
-    Call(g_v->setTab, sections, 7);
+    section(7);
     const auto shop = example("example_buy_game"); pick("buymenu_style", 1); const auto shopList = example("example_buy_list"); pick("buymenu_style", 2); const auto shopWheel = example("example_buy_wheel"); pick("buymenu_style", 3); const auto shopColumns = example("example_buy_columns");
     Check(shop != shopList && shopList != shopWheel && shopWheel != shopColumns, "each buy menu has its own example"); slide("buymenu_red", 0); slide("buymenu_blue", 255); slide("buymenu_background", 90); Check(example("example_buy_blue") != shopColumns, "in the chosen colour");
     slide("buymenu_red", 255); slide("buymenu_blue", 0); slide("buymenu_background", 200); pick("buymenu_style", 0); frame(); Check(example("example_buy_back") == shop, "and it can be put back");
-    Call(g_v->setTab, sections, 8);
+    section(8);
     const auto grey = example("example_effects"); slide("smoke_red", 120); slide("smoke_green", 70); slide("smoke_blue", 200); slide("flash_red", 20); slide("flash_green", 20); slide("flash_blue", 30);
     Check(example("example_effects_colours") != grey, "the smoke and flash example shows your choice");
     // FPS and ping.
-    Call(g_v->setTab, sections, 9);
+    section(9);
     const auto off = example("example_stats_off"); Virtual(173, find("stats_fps"), true); Virtual(173, find("stats_ping"), true); frame(); const auto two = example("example_stats"); Check(two != off, "the example shows what you tick");
     Virtual(173, find("stats_loss"), true); Virtual(173, find("stats_choke"), true); frame(); const auto row = example("example_stats_all"); pick("stats_stacked", 1); slide("stats_x", 0); slide("stats_background", 130); slide("stats_scale", 1.5f); slide("stats_blue", 90); Check(example("example_stats_stacked") != row, "and where and how");
     for (const char *n : {"stats_fps", "stats_ping", "stats_loss", "stats_choke"}) Virtual(173, find(n), false);
     pick("stats_stacked", 0); slide("stats_x", 50); slide("stats_background", 0); slide("stats_scale", 1); slide("stats_blue", 255);
     // Saving, loading and sharing. The files go next to the test, not in the game.
-    Call(g_v->setTab, sections, 10);
+    section(10);
     {
         const std::filesystem::path folder = std::filesystem::path(here) / "oxet"; std::filesystem::remove_all(folder);
         const auto click = [&](const char *name) { Virtual(182, find(name)); frame(); char said[300] = ""; Virtual(137, find("OxetSetupResult"), said, 300); return std::string(said); };
@@ -447,9 +449,28 @@ int main(int argc, char **argv) {
         { std::ofstream(folder / "from a friend.txt") << "exec evil.cfg"; } click("OxetFolder"); Check(fake::g_opened.ends_with("\\oxet"), "the button opens the folder"); type("from a friend"); Check(click("OxetLoad").find("was not loaded") != std::string::npos, "a file that is something else is refused"); picture("setups_refused"); Check(typed_() == "from a friend", "the name stays");
         for (auto &v : g_vars) v.second.value = before[v.first]; Virtual(158, page); frame(); std::filesystem::remove_all(folder);
     }
+    // Complete looks: one click, and the picture and every slider follow.
+    {
+        section(-1);
+        const std::filesystem::path folder = std::filesystem::path(here) / "oxet"; std::filesystem::remove_all(folder);
+        const auto click = [&](const char *name) { Virtual(182, find(name)); frame(); char said[300] = ""; Virtual(137, find("OxetLookResult"), said, 300); return std::string(said); };
+        g_vars["crosshair_size"].value = 21; g_vars["rt_ao"].value = .5f; g_vars["stats_fps"].value = 1; g_vars["hud_scale"].value = 1.5f; Virtual(158, page); frame(); press(); Check(!Virtual<bool>(48, apply), "Apply is grey before the first look");
+        const auto mine = example("example_look_mine"); Check(click("OxetLookUndo") == "There is nothing to bring back yet.", "no look to undo at first");
+        std::vector<decltype(g_textures)> seen_{mine};
+        for (const auto &[key, name] : {std::pair{"csgo", "CS:GO"}, {"cs2", "CS2"}, {"minimal", "Minimal"}, {"classic", "Classic"}}) {
+            Check(click((std::string("OxetLook_") + key).c_str()) == std::string("You now have the ") + name + " look.", (std::string(name) + " with one click").c_str());
+            const auto now = example((std::string("example_look_") + key).c_str()); for (const auto &s : seen_) Check(now != s, "each look has its own picture"); seen_.push_back(now);
+            printf("the whole screen: %.1f ms\n", painted);
+            Check(g_vars["rt_ao"].value == .5f && g_vars["stats_fps"].value == 1, "what is not part of a look stays"); Check(!Virtual<bool>(48, apply), "and there is nothing left to apply");
+            Check(Virtual<int>(135, find("crosshair_size")) == lroundf(g_vars["crosshair_size"].value * 100), "the sliders show it");
+        }
+        Check(click("OxetLook_classic") == "You already have the Classic look.", "a second click says so");
+        Check(click("OxetLookUndo") == "Your previous settings are back." && g_vars["crosshair_size"].value == 21 && example("example_look_undo") == mine, "one click brings back what you had before the first look");
+        for (auto &v : g_vars) v.second.value = before[v.first]; Virtual(158, page); frame(); std::filesystem::remove_all(folder);
+    }
     // The time to draw one, without the time this program needs for the rest of the window.
     for (int part = 1; part < 10; part++) {
-        Call(g_v->setTab, sections, part);
+        section(part);
         const char *move[] = {"", "crosshair_gap", "viewmodel_offset_y", "radar_y", "hud_scale", "killfeed_scale", "chat_scale", "buymenu_scale", "smoke_red", "stats_scale"};
         double changed = 0, still = 0;
         if (part == 1) pick("crosshair_style", 1);
@@ -474,7 +495,7 @@ int main(int argc, char **argv) {
     frame();
     Check(Virtual<bool>(48, apply), "a change wakes up Apply");
     Check(g_vars["viewmodel_fov"].value == 90, "nothing changes before Apply");
-    for (int i = 0; i < 11; i++) { Call(g_v->setTab, sections, i); picture((std::string(names[i]) + "_changed").c_str()); }
+    for (int i = 0; i < 11; i++) { section(i); picture((std::string(names[i]) + "_changed").c_str()); }
     press();
     for (auto &w : want) {
         const float v = g_vars[w.first].value;

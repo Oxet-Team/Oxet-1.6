@@ -1,5 +1,6 @@
 // Loads Oxet the way the engine does and checks what each console command really does.
 #include "sdk.h"
+#include "looks.h"
 #include "fake_clipboard.h"
 
 #include "studio.h"
@@ -358,6 +359,23 @@ int main(int argc, char **argv) {
         fake::g_busy = true; g_vars["crosshair_style"].value = 1; Check(has(run("crosshair_share"), "could not be copied") && has(g_console, "OXET-"), "without a clipboard you still see the code"); fake::g_busy = false;
         g_console.clear(); run("oxet_help"); puts(g_console.c_str()); for (auto &c : g_commands) if (c.first.starts_with("oxet_") || c.first == "crosshair_share" || c.first == "crosshair_load" || (c.first.ends_with("_help") && c.first != "oxet_help")) Check(has(g_console, c.first.c_str()) || c.first == "oxet_help", "oxet_help lists them all");
         // When the folder cannot be made, nothing changes.
+        // Complete looks.
+        {
+            const char *const kKeys[] = {"csgo", "cs2", "minimal"};
+            const auto stays = [](const std::string &n) { return n == "rt" || n.starts_with("rt_") || n.starts_with("smoke_") || n.starts_with("flash_") || n.starts_with("firstperson_") || n.starts_with("stats_"); };
+            fs::remove_all(folder); put(plain); for (auto &[name, v] : g_vars) if (name.starts_with("crosshair_") || name == "rt_ao" || name == "smoke_red" || name == "stats_fps") v.value = 1; g_vars["hud_scale"].value = 2; const auto mine_ = everything();
+            const std::string list = run("oxet_look"); Check(everything() == mine_, "oxet_look alone changes nothing"); for (const char *key : {"classic", "csgo", "cs2", "minimal"}) Check(has(list, (std::string("  ") + key + " ").c_str()), "and lists the looks");
+            std::vector<decltype(everything())> looks_;
+            for (const char *key : kKeys) {
+                Check(has(run("oxet_look", {key}), "You now have the "), "oxet_look puts on a look"); const auto now = everything(); looks_.push_back(now); bool same = true; for (const auto &[name, v] : now) if (stays(name) && v != mine_.at(name)) same = false; Check(same, "ray tracing, effects, body and FPS stay");
+                for (const char *on : {"hud_style", "radar_style", "crosshair_style", "weapons_style", "scoreboard_style", "buymenu_style", "scope_style", "damage_style"}) Check(now.at(on) >= 1, "every part of it is on"); Check(now.at("hud_scale") != 2, "and nothing of yours is left in it");
+            }
+            Check(looks_[0] != looks_[1] && looks_[1] != looks_[2], "the looks differ"); Check(has(run("oxet_look", {"classic"}), "Classic"), "and Classic"); bool normal = true; for (const auto &[name, v] : everything()) if (!stays(name) && v != plain.at(name)) { normal = false; printf("not normal: %s\n", name.c_str()); } Check(normal, "is exactly the normal game");
+            run("oxet_undo"); Check(everything() == mine_, "after four looks oxet_undo still brings back your own"); Check(has(run("oxet_look", {"CS:GO"}), "You now have the CS:GO look."), "the name works too"); Check(has(run("oxet_look", {"csgo"}), "already"), "twice says so"); run("oxet_undo"); Check(everything() == mine_, "and back");
+            Check(has(run("oxet_look", {"cs3%s"}), "There is no look called cs3_s.") && everything() == mine_, "an unknown one changes nothing"); Check(has(run("oxet_reset"), "back to normal") && everything() == plain, "oxet_reset puts everything back"); Check(has(run("oxet_reset"), "already"), "twice says so"); run("oxet_undo"); Check(everything() == mine_, "and that can be undone too");
+            // A look can only name settings that exist, and numbers they allow. What is written is what you get.
+            for (const looks::Look &look : looks::All()) { put(plain); run("oxet_look", {look.key}); for (const auto &[name, v] : look.values) { Check(g_vars.count(name) && looks::Belongs(name), (std::string("a look names a real setting: ") + name).c_str()); if (g_vars.count(name)) Check(Near(g_vars[name].value, v), (std::string("within its limits: ") + name).c_str()); } }
+        }
         put(plain); fs::remove_all(folder); { std::ofstream(folder) << "in the way"; } Check(has(run("oxet_save", {"x"}), "could not be saved") && has(run("crosshair_load", {code}), "nothing was changed") && everything() == plain, "without a place to keep your settings nothing is changed"); fs::remove_all(folder);
         g_vars["cl_bob"].value = .01f;
     }

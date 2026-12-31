@@ -20,7 +20,7 @@
 #include "viewmodel.h"
 #include "weapon_list.h"
 
-#define OXET_VERSION "0.21.0"
+#define OXET_VERSION "0.22.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 

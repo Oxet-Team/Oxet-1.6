@@ -24,6 +24,25 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Your own body | `firstperson_help` | `firstperson_body 0` | `firstperson_body 1` |
 | Ray tracing | `rt_help` | `rt_reset` | `rt 1` |
 
+### Complete looks
+
+| Command | What it does |
+|---|---|
+| `oxet_look` | Changes the whole screen at once: `oxet_look cs2`. Without a name it lists the looks |
+| `oxet_undo` | Brings your own settings back |
+| `oxet_reset` | Puts everything in Oxet back to normal. `oxet_undo` works after this too |
+
+| Look | What you get |
+|---|---|
+| `classic` | The normal CS 1.6 |
+| `csgo` | HUD in the corners, buy wheel, round radar, a green crosshair and white text |
+| `cs2` | HUD near the middle, buy columns, a larger radar and a shorter crosshair |
+| `minimal` | A small white HUD without background, a small radar, a thin crosshair and the buy list for the number keys |
+
+A look replaces your crosshair, scope crosshair, viewmodel position, radar, HUD, damage direction, round messages, weapon list, scoreboard, killfeed, chat and buy menu. It leaves the rest as you have it: ray tracing, smoke and flash colours, your own body and the FPS display. You can change everything afterwards, and trying several looks in a row still lets `oxet_undo` bring back your own.
+
+They are Oxet's own drawings in the style of those games, with no files from them.
+
 ### Save and share your setup
 
 | Command | What it does |
@@ -388,13 +407,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 | `hitsound`, `hitsound_volume` | A sound when you hit someone, if the server tells your game about it |
 | `killsound`, `killsound_volume` | A sound when you get a kill |
 | `summary` | Your damage and kills after each round, using only what the server already sends |
-
-### Whole look
-
-| Command | What it will do |
-|---|---|
-| `oxet_look` | Switches everything between the original and the modern look |
-| `oxet_reset` | Puts everything in Oxet back to normal |
 
 The correct picture on widescreen monitors is planned too, but it will not need a command.
 

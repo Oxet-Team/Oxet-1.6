@@ -3,6 +3,7 @@
 // those functions are only right for one exact version of it. Oxet knows two: the one Steam gives everybody today, and
 // the older one of steam_legacy. With any other version Oxet leaves the menu alone.
 #include "options_tab.h"
+#include "looks.h"
 #include "preview.h"
 #include "setting.h"
 #include "setups.h"
@@ -119,6 +120,7 @@ const Section kSections[] = {
     {"Effects", {12, 168}, {8, 8}, 148, 46, true, preview::Kind::Effects, 326, 12, 196, 212},
     {"FPS", {12, 168}, {4, 4}, 148, 45, true, preview::Kind::Stats, 326, 12, 196, 212},
     {"Setups", {20, 290}, {8, 8}, 216, 46},
+    {"Looks", {12, 0}, {4, 0}, 170, 45, true, preview::Kind::Screen, 194, 2, 328, 0},   // stands first, see AddTab
 };
 constexpr Control kControls[] = {
     {0, 0, Kind::Check, "rt", "Ray tracing"},
@@ -313,8 +315,8 @@ constexpr Control kControls[] = {
 };
 constexpr int kGroups = 11;   // one more than the highest
 static_assert([] { for (const Control &c : kControls) if (c.group < 0 || c.group >= kGroups) return false; return true; }());
-// The last tab, for saving and sharing, has buttons in place of settings.
-constexpr int kSetups = 10;
+// Two parts have buttons in place of settings.
+constexpr int kSetups = 10, kLooks = 11;
 struct Button { int x, y, w; const char *command, *text; };
 const Button kButtons[] = {
     {20, 66, 100, "OxetSave", "Save"}, {128, 66, 100, "OxetLoad", "Load"}, {20, 98, 208, "OxetFolder", "Open the folder"},
@@ -395,6 +397,7 @@ void WriteCaptions() {
             constexpr const char *kAbout[] = {"The game's own. Size and color are for the other three.", "Only the number keys. The mouse keeps aiming.", "Number keys or the mouse. It stays open after you buy.", "Number keys or the mouse. It stays open after you buy."};
             text = kAbout[std::clamp(static_cast<int>(Chosen("buymenu_style")), 0, 3)];
         }
+        if (s == kLooks) text = "Your screen as it is now.\nThe crosshair is shown at its real size.";
         if (s == 8) text = "Only the color changes, not how\nthick or how long.";
         if (s == 9) text = Chosen("stats_fps") + Chosen("stats_ping") + Chosen("stats_loss") + Chosen("stats_choke") < .5f ? "Tick what you want to see." : "The numbers are an example.";
         Virtual(kSetText, g_captions[s], text);
@@ -469,14 +472,16 @@ void Press(const char *button) {
     if (save || !strcmp(button, "OxetFolder")) ListSetups(name);
     Virtual(kSetText, g_result, answer.text.c_str());
 }
+void AddButton(Panel page, int x, int y, int w, const char *command, const char *text) {
+    const Panel p = Make(g_v->kButton, g_v->sizeButton, page, command, text);
+    if (!p) return;
+    Place(p, x, y, w, 24);
+    Virtual(kSetCommand, p, command);
+}
+void AddWords(Panel page, int x, int y, int w, int h, const char *text) { if (const Panel p = Make(g_v->kLabel, g_v->sizeLabel, page, "", text)) Place(p, x, y, w, h); }
 void AddSetups(Panel page) {
-    for (const Words &w : kWords) if (const Panel p = Make(g_v->kLabel, g_v->sizeLabel, page, "", w.text)) Place(p, w.x, w.y, w.w, w.h);
-    for (const Button &b : kButtons) {
-        const Panel p = Make(g_v->kButton, g_v->sizeButton, page, b.command, b.text);
-        if (!p) continue;
-        Place(p, b.x, b.y, b.w, 24);
-        Virtual(kSetCommand, p, b.command);
-    }
+    for (const Words &w : kWords) AddWords(page, w.x, w.y, w.w, w.h, w.text);
+    for (const Button &b : kButtons) AddButton(page, b.x, b.y, b.w, b.command, b.text);
     g_name = Make(g_v->kChooser, g_v->sizeChooser, page, "OxetSetupName", 8, true);
     if (g_name) { Place(g_name, 20, 32, 208, 24); Virtual(kLongest, g_name, 32); }
     g_result = Make(g_v->kLabel, g_v->sizeLabel, page, "OxetSetupResult", "");
@@ -484,11 +489,38 @@ void AddSetups(Panel page) {
     ListSetups("");
 }
 
+// ---------- complete looks ----------
+constexpr const char *kLookPrefix = "OxetLook_", *kLookUndo = "OxetLookUndo";
+void PressLook(const char *button) {
+    setups::Answer answer{};
+    if (!strcmp(button, kLookUndo)) answer = setups::Undo();
+    else if (!strncmp(button, kLookPrefix, strlen(kLookPrefix))) answer = setups::UseLook(button + strlen(kLookPrefix));
+    else return;
+    if (answer.ok) Load();
+    // Under the picture, in place of what it says there normally.
+    std::string text = answer.text;
+    for (size_t line = 0; text.size() - line > 52;) {
+        const size_t gap = text.rfind(' ', line + 52);
+        if (gap == std::string::npos || gap <= line) break;
+        text[gap] = '\n';
+        line = gap + 1;
+    }
+    if (g_captions[kLooks]) Virtual(kSetText, g_captions[kLooks], text.c_str());
+}
+void AddLooks(Panel page) {
+    AddWords(page, 12, 4, 170, 18, "Choose a complete look");
+    int y = 26;
+    for (const looks::Look &look : looks::All()) { AddButton(page, 12, y, 154, (std::string(kLookPrefix) + look.key).c_str(), look.name); y += 30; }
+    AddWords(page, 12, y + 4, 176, 50, "It also changes the\nscoreboard, buy menu\nand sniper scope.");
+    AddButton(page, 12, y + 56, 154, kLookUndo, "Bring my settings back");
+}
+
 // Standing in for the page's own functions. __fastcall with an unused second argument is how a plain function takes "this".
 void __fastcall OnReset(Panel, void *) { if (g_page) Load(); }
 void __fastcall OnApply(Panel, void *) { if (g_page) Save(); }
 void __fastcall OnCommand(Panel self, void *, const char *command) {
     if (g_page && g_sections[kSetups] == self && command) Press(command);
+    if (g_page && g_sections[kLooks] == self && command) PressLook(command);
 }
 void __fastcall OnMessage(Panel self, void *, Panel message, unsigned from) {
     const char *name = Virtual<const char *>(kMessageName, message);
@@ -555,7 +587,7 @@ Panel MakePage(Panel parent, const char *name, Table &table) {
 }
 
 void AddTab(Panel dialog) {
-    constexpr int kExtra = 116;   // room for one more tab, and for all of Oxet's own
+    constexpr int kExtra = 128;   // room for one more tab, and for all of Oxet's own
     const int extra = Scaled(dialog, kExtra);
     int x, y, w, h;
     Call(g_v->kGetPos, dialog, &x, &y); Call(g_v->kGetSize, dialog, &w, &h);
@@ -564,15 +596,17 @@ void AddTab(Panel dialog) {
     g_page = MakePage(dialog, "OxetPage", g_outer);
     const Panel sheet = g_page ? Make(g_v->kSheet, g_v->sizeSheet, g_page, "OxetSections") : nullptr;
     if (!sheet) return;
-    At<int>(sheet, g_v->kTabWidth) = Scaled(sheet, 44);   // the least a tab can be. The usual 64 leaves no room for all of them
-    Call(g_v->kSetBounds, sheet, Scaled(sheet, 12), Scaled(sheet, 10), w + extra - Scaled(sheet, 28), h - Scaled(sheet, 100));
+    At<int>(sheet, g_v->kTabWidth) = Scaled(sheet, 36);   // the least a tab can be. The usual 64 leaves no room for all of them
+    Call(g_v->kSetBounds, sheet, Scaled(sheet, 6), Scaled(sheet, 10), w + extra - Scaled(sheet, 14), h - Scaled(sheet, 100));
     int screenWidth = 4, screenHeight = 3;
     if (const Panel surface = *reinterpret_cast<Panel *>(g_menu + g_v->kSurface)) Virtual(kScreenSize, surface, &screenWidth, &screenHeight);
-    for (int s = 0; s < kPages; s++) {
+    for (int n = 0; n < kPages; n++) {
+        const int s = (n + kLooks) % kPages;   // the looks first
         const Section &part = kSections[s];
         g_sections[s] = MakePage(sheet, part.name, g_inner);
         if (!g_sections[s]) continue;
         if (s == kSetups) AddSetups(g_sections[s]);
+        if (s == kLooks) AddLooks(g_sections[s]);
         int down[2][kGroups];   // for each group, because they take each other's place
         for (int c = 0; c < 2; c++) for (int &from : down[c]) from = part.top[c];
         const int kWidth = part.width;
@@ -610,7 +644,7 @@ void AddTab(Panel dialog) {
             const int tall = part.h ? part.h : std::min(236, part.w * std::max(screenHeight, 1) / std::max(screenWidth, 1));
             g_examples[s] = MakePage(g_sections[s], "Example", g_example);
             if (g_examples[s]) Place(g_examples[s], part.x, part.y, part.w, tall);
-            g_captions[s] = Make(g_v->kLabel, g_v->sizeLabel, g_sections[s], "", "");
+            g_captions[s] = Make(g_v->kLabel, g_v->sizeLabel, g_sections[s], s == kLooks ? "OxetLookResult" : "", "");
             // Under the picture, or for the radar in the free corner to the right of it.
             if (g_captions[s]) { if (s == 3) Place(g_captions[s], 330, 218, 192, 34); else Place(g_captions[s], part.x, part.y + tall + 4, part.w, 34); }
         }

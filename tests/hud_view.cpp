@@ -7,6 +7,7 @@
 #include "damage.h"
 #include "messages.h"
 #include "killfeed.h"
+#include "looks.h"
 #include "letters.h"
 #include "scope.h"
 #include "scoreboard.h"
@@ -1103,6 +1104,48 @@ int main(int argc, char **argv) {
             open(false);
         }
         normal_();
+    }
+
+    // The complete looks: everything on the screen at once, and nothing over something else.
+    // The radar itself is not in this test, but the HUD leaves room for it, so its settings have to be there.
+    static Setting radar_[] = {{"radar_style", "0", 0, 1, ""}, {"radar_scale", "1", .5f, 3, ""}, {"radar_x", "0", 0, 100, ""}, {"radar_y", "0", 0, 100, ""}};
+    for (Setting &s : radar_) s.Register(&engine);
+    for (const looks::Look &look : looks::All()) {
+        for (const Setting *s : Setting::all) if (s) g_vars[s->name].value = s->Normal();
+        for (const looks::Value &v : look.values) if (g_vars.count(v.setting)) g_vars[v.setting].value = v.number;
+        const std::string name = look.key;
+        g_commands.at(Var("radar_style")->value < .5f ? "drawradar" : "hideradar")();
+        for (int i = 0; i < 6; i++) { g_now += 30; redraw(); }
+        Send("HideWeapon", {0}); Send("Health", {100}); Send("Battery", {100, 0}); Send("ArmorType", {1}); money(3450, 0); Send("RoundTime", {105, 0});
+        weapon("weapon_knife", 255, 2, 29, 0, 255); weapon("weapon_usp", 6, 1, 16, 100, 12); weapon("weapon_hegrenade", 12, 3, 4, 1, 255); weapon("weapon_ak47", 2, 0, 28, 90, 30); redraw();
+        const bool own_ = Var("weapons_style")->value < .5f;
+        Var("weapons_always")->value = own_ ? 0.f : 1.f; for (int i = 0; i < 100; i++) { g_now += .1f; redraw(); }   // until the crosshair has closed and nothing glows any more
+        const Pixels hudOnly = still(); Var("hud_draw")->value = 0; const Pixels nothing = still(); Var("hud_draw")->value = 1;
+        const auto bytes = [](const std::vector<std::string> &parts, std::vector<int> d) { for (const std::string &part : parts) { for (char c : part) d.push_back(static_cast<unsigned char>(c)); d.push_back(0); } return d; };
+        const auto send = [&](const char *what, const std::vector<int> &d) { windows = &quietTable; Send(what, d); windows = nullptr; };
+        redraw(); const Pixels before_ = still();
+        for (const char *text : {"they are at A", "need backup", "one mid, low, and he has the awp so be careful there", "nice shot", "rush B"}) send("SayText", bytes({"\x02%s1 :  %s2", "", text, "", ""}, {2}));
+        const Pixels chatting = still();
+        send("DeathMsg", bytes({"awp"}, {2, 3, 0})); send("DeathMsg", bytes({"ak47"}, {1, 2, 1})); send("DeathMsg", bytes({"m4a1"}, {1, 4, 0}));
+        const Pixels killing = still();
+        send("TextMsg", bytes({"Terrorists Win!", "", "", "", ""}, {4}));
+        Pixels whole = still();
+        // Which pixels each of them changed. A pixel that two of them changed is one over the other.
+        const float edge = floorf(H / 90.f), radius = floorf(H * Var("radar_scale")->value / 10);
+        int covered = 0, onRadar = 0;
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            const size_t at = (size_t(H - 1 - y) * W + x) * 3;
+            const auto differs = [&](const Pixels &a, const Pixels &b) { return abs(a[at] - b[at]) + abs(a[at + 1] - b[at + 1]) + abs(a[at + 2] - b[at + 2]) > 24; };
+            const int parts = differs(hudOnly, nothing) + differs(chatting, before_) + differs(killing, chatting) + differs(whole, killing);
+            if (parts > 1 && ++covered < 4) printf("  %s, two things at %d %d: %d %d %d %d\n", name.c_str(), x, y, differs(hudOnly, nothing), differs(chatting, before_), differs(killing, chatting), differs(whole, killing));
+            const float dx = x + .5f - edge - radius, dy = y + .5f - edge - radius;
+            if (Var("radar_style")->value < .5f || dx * dx + dy * dy > radius * radius) continue;
+            onRadar += parts > 0;
+            for (int c = 0; c < 3; c++) whole[at + c] = static_cast<uint8_t>(whole[at + c] / 3);   // where the radar goes, for the picture
+        }
+        save(("look_" + name).c_str(), whole);
+        Check(covered == 0, "nothing covers something else in " + name + ", " + std::to_string(covered) + " pixels"); Check(!onRadar, "and nothing is on the radar in " + name + ", " + std::to_string(onRadar));
+        Check(name == "classic" || whole != nothing, "it shows");
     }
 
     printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, cost);

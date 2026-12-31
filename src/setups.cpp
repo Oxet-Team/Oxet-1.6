@@ -1,4 +1,5 @@
 #include "setups.h"
+#include "looks.h"
 #include "setting.h"
 
 #include <shellapi.h>
@@ -249,6 +250,17 @@ void LoadCommand() {
     Say("Type one of these names behind it:");
     for (const std::string &n : names) Say("  " + n);
 }
+void LookCommand() {
+    const std::string name = Typed();
+    if (!name.empty()) { Say(UseLook(name).text); return; }
+    Say("Type one of these names behind it. For example: oxet_look cs2");
+    for (const looks::Look &look : looks::All()) {
+        std::string key = look.key;
+        key.resize(10, ' ');
+        Say("  " + key + look.about);
+    }
+}
+void ResetCommand() { Say(Reset().text); }
 void UndoCommand() { Say(Undo().text); }
 void ShareCommand() { Say(CopyCrosshair().text); }
 void CrosshairCommand() {
@@ -259,7 +271,9 @@ void ShowHelp() {
     Say("Oxet's setups:\n"
         "  oxet_save <name>        saves every Oxet setting under a name\n"
         "  oxet_load <name>        loads it. Without a name it lists what you have saved\n"
+        "  oxet_look <name>        a complete look: classic, csgo, cs2 or minimal\n"
         "  oxet_undo               brings back your settings from before you loaded something\n"
+        "  oxet_reset              puts everything in Oxet back to normal\n"
         "  crosshair_share         shows your crosshair as a short code and copies it\n"
         "  crosshair_load <code>   uses the crosshair from a code\n"
         "To share a setup, send its file. To use one, put the file in this folder:");
@@ -393,6 +407,24 @@ Answer setups::Load(const std::string &wanted) {
     if (setup.unknown) say += " Some of it needs a newer version of Oxet.";
     return {true, say};
 }
+Answer setups::UseLook(const std::string &wanted) {
+    g_asked.clear();
+    const looks::Look *look = looks::Find(wanted);
+    if (!look) return {false, "There is no look called " + wanted.substr(0, 64) + ". Choose classic, csgo, cs2 or minimal."};
+    const Values now = Now();
+    Values to;   // what does not belong to a look stays
+    for (const looks::Value &v : look->values) to[v.setting] = v.number;
+    for (const auto &[name, value] : now) if (!looks::Belongs(name)) to[name] = value;
+    if (Mark(to) == Mark(now)) return {true, std::string("You already have the ") + look->name + " look."};
+    if (!Change(to)) return {false, kCannotKeep};
+    return {true, std::string("You now have the ") + look->name + " look."};
+}
+Answer setups::Reset() {
+    g_asked.clear();
+    if (Mark({}) == Mark(Now())) return {true, "Everything in Oxet is already normal."};
+    if (!Change({})) return {false, kCannotKeep};
+    return {true, "Everything in Oxet is back to normal."};
+}
 Answer setups::Undo() {
     g_asked.clear();
     const Previous p = ReadPrevious();
@@ -437,6 +469,6 @@ Answer setups::OpenFolder() {
 
 void setups::SetEngine(const cl_enginefunc_t *engine) { g_engine = engine; }
 void setups::Register() {
-    const std::pair<const char *, void (*)()> commands[] = {{"oxet_help", ShowHelp}, {"oxet_save", SaveCommand}, {"oxet_load", LoadCommand}, {"oxet_undo", UndoCommand}, {"crosshair_share", ShareCommand}, {"crosshair_load", CrosshairCommand}};
+    const std::pair<const char *, void (*)()> commands[] = {{"oxet_help", ShowHelp}, {"oxet_save", SaveCommand}, {"oxet_load", LoadCommand}, {"oxet_undo", UndoCommand}, {"oxet_look", LookCommand}, {"oxet_reset", ResetCommand}, {"crosshair_share", ShareCommand}, {"crosshair_load", CrosshairCommand}};
     for (const auto &[name, run] : commands) g_engine->pfnAddCommand(const_cast<char *>(name), run);
 }
