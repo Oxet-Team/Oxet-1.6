@@ -9,6 +9,7 @@
 #include "killfeed.h"
 #include "letters.h"
 #include "scope.h"
+#include "scoreboard.h"
 #include "stats.h"
 #include "weapon_list.h"
 #include "net_api.h"
@@ -21,6 +22,7 @@
 #include "triangleapi.h"
 #include "r_efx.h"
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -189,6 +191,9 @@ std::vector<Rect> g_rects;
 int g_rectInk[4];
 void __fastcall RectColour(void *, void *, int r, int g, int b, int a) { g_rectInk[0] = r; g_rectInk[1] = g; g_rectInk[2] = b; g_rectInk[3] = a; }
 void __fastcall FillRect_(void *, void *, int x0, int y0, int x1, int y1) { const int *c = g_rectInk; g_rects.push_back({x0, y0, x1, y1, c[0], c[1], c[2], c[3]}); FillBlend(x0, y0, x1 - x0, y1 - y0, c[0], c[1], c[2], c[3]); }
+int g_asks;                 // how often someone asked if the scoreboard is open
+void *g_isOpen;
+bool __fastcall IsOpen(void *self, void *) { g_asks++; return reinterpret_cast<bool(__fastcall *)(void *, void *)>(g_isOpen)(self, nullptr); }
 void *g_surfaceTable[116], **g_surface = g_surfaceTable;
 void *Engine(const char *name, int *) { return strcmp(name, "VGUI_Surface026") ? nullptr : &g_surface; }
 using Factory = void *(*)(const char *, int *);
@@ -217,12 +222,13 @@ struct Version {
     DWORD start, viewport, quiet[3], card, windows, team, letters, fov, engine;
     DWORD state, latency, loss, status;
     const char *surface;
+    DWORD score, scoreFace, scoreMake, players, list, mine, columns;   // the scoreboard's list of functions, where its second one is, what makes it, what the game remembers of each player, the functions it gives its windows, your team, and where the board keeps two console settings
 };
 constexpr Version kVersions[] = {
     {0x5F28CDE0, "steam_legacy", 0x26890, 0x10067C, {0x28140, 0x28150, 0x28160}, 0x13D5A8, 0x145558, 0x12F44A, 0x125648, 0x121588, 0x125CC0,
-     0x1059AE0, 0x16C9D0, 0x105DE10, 0x64940, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810"},
+     0x1059AE0, 0x16C9D0, 0x105DE10, 0x64940, "1000121144" "4431142221" "1021146114" "1122112212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "133011810", 0xCC2A4, 268, 0x2A360, 0x12EBF8, 0xE6010, 0x100DF4, 0x43C},
     {0x657762F5, "today's game", 0x2E630, 0x1101DC, {0x2E3E0, 0x2E3D0, 0x2E4A0}, 0x12EA18, 0x139F58, 0x125802, 0x11BC60, 0x117BA0, 0x117920,
-     0x1408DE0, 0x32E5C8, 0x140E880, 0x1DAD60, "1000121144" "4431142221" "1021146114" "1122122212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "1112221133" "011810"}};
+     0x1408DE0, 0x32E5C8, 0x140E880, 0x1DAD60, "1000121144" "4431142221" "1021146114" "1122122212" "2261110020" "1110001010" "9115240410" "1111111212" "4420002222" "1101644201" "1112221133" "011810", 0xCAA8C, 276, 0x31410, 0x124FB8, 0xEE040, 0x11095C, 0x444}};
 
 int main(int argc, char **argv) {
     if (argc < 3) { puts("hud_view <Half-Life folder> <output name> [width height] [setting=value ...]"); return 2; }
@@ -302,9 +308,9 @@ int main(int argc, char **argv) {
     static cl_enginefunc_t list; list = engine;
     effects::SetEngine(&engine); effects::Register();
     hud::SetEngine(&engine); hud::Register(); hud::WrapEngine(&list);
-    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); damage::SetEngine(&engine); damage::Register(); damage::WrapEngine(&list); messages::SetEngine(&engine); messages::Register(); messages::WrapEngine(&list); weapon_list::SetEngine(&engine); weapon_list::Register(); weapon_list::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
+    killfeed::SetEngine(&engine); killfeed::Register(); killfeed::WrapEngine(&list); chat::SetEngine(&engine); chat::Register(); chat::WrapEngine(&list); damage::SetEngine(&engine); damage::Register(); damage::WrapEngine(&list); messages::SetEngine(&engine); messages::Register(); messages::WrapEngine(&list); weapon_list::SetEngine(&engine); weapon_list::Register(); weapon_list::WrapEngine(&list); scoreboard::SetEngine(&engine); scoreboard::Register(); scoreboard::WrapEngine(&list); effects::WrapEngine(&list); scope::WrapEngine(&list); buymenu::SetEngine(&engine); buymenu::Register(); buymenu::WrapEngine(&list); scope::SetEngine(&engine); scope::Register(); stats::SetEngine(&engine); stats::Register();
     reinterpret_cast<int (*)(cl_enginefunc_t *, int)>(get("Initialize"))(&list, CLDLL_INTERFACE_VERSION);
-    effects::HookSmoke();
+    effects::HookSmoke(); scoreboard::Hook();
 
     // The file wants the game's menu library to be there. Its own windows are not needed here, so what it asks of them answers with nothing.
     if (strlen(v_.surface) == 109) FillTable(g_surfaceTable, v_.surface, std::make_index_sequence<109>{}); else FillTable(g_surfaceTable, v_.surface, std::make_index_sequence<116>{});
@@ -323,6 +329,7 @@ int main(int argc, char **argv) {
     reinterpret_cast<void (*)()>(get("HUD_Init"))();
     reinterpret_cast<int (*)()>(get("HUD_VidInit"))();
     void *&windows = *reinterpret_cast<void **>(dll + v_.windows);
+    void *const gameWindows = windows;
     windows = *reinterpret_cast<void **>(dll + v_.windows + 4) = nullptr;
     static void *quiet[100], **quietTable = quiet; for (void *&q : quiet) q = reinterpret_cast<void *>(&Quiet<0>);
     quiet[3] = reinterpret_cast<void *>(+[] { return 1; });   // "yes, text may be drawn now"
@@ -336,7 +343,7 @@ int main(int argc, char **argv) {
         glClearColor(.42f, .47f, .52f, 1); glClear(GL_COLOR_BUFFER_BIT); glBegin(GL_QUADS);
         glColor3f(.62f, .53f, .38f); Box(0, H / 3, W / 2, H / 3); glColor3f(.28f, .24f, .2f); Box(W / 2, H / 3, W / 2, H / 3); glColor3f(.76f, .67f, .5f); Box(0, H * 2 / 3, W / 3, H / 3); glColor3f(.5f, .43f, .31f); Box(W / 3, H * 2 / 3, W / 3, H / 3); glColor3f(.16f, .15f, .14f); Box(W * 2 / 3, H * 2 / 3, W, H / 3); glEnd();
         g_drawn = g_lines = g_letters = 0; g_said.clear(); g_letters2.clear(); g_rects.clear(); g_marks.clear(); windows = &quietTable;
-        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); damage::BeforeRedraw(); messages::BeforeRedraw(&g_surface); weapon_list::SetWeapons(me.iWeaponBits); weapon_list::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); damage::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); messages::AfterRedraw(); weapon_list::AfterRedraw(false); stats::AfterRedraw(); buymenu::AfterRedraw(0);
+        hud::BeforeRedraw(); killfeed::BeforeRedraw(); chat::BeforeRedraw(&g_surface); damage::BeforeRedraw(); messages::BeforeRedraw(&g_surface); weapon_list::SetWeapons(me.iWeaponBits); weapon_list::BeforeRedraw(); scope::BeforeRedraw(&g_surface); reinterpret_cast<int (*)(float, int)>(get("HUD_Redraw"))(g_now, 0); scope::AfterRedraw(); damage::AfterRedraw(); hud::AfterRedraw(); killfeed::AfterRedraw(); chat::AfterRedraw(); messages::AfterRedraw(); weapon_list::AfterRedraw(false); stats::AfterRedraw(); buymenu::AfterRedraw(0); scoreboard::AfterRedraw();
         if (g_crosshair.sprite) { const wrect_t &r = g_crosshair.from; const auto ink = g_ink; g_ink = {g_crosshair.sprite, 255, 255, 255}; DrawSprite(0, (W - (r.right - r.left)) / 2, (H - (r.bottom - r.top)) / 2, &g_crosshair.from); g_ink = ink; }   // the engine shows this one
         windows = nullptr;
         Pixels p(static_cast<size_t>(W) * H * 3); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, W, H, GL_RGB, GL_UNSIGNED_BYTE, p.data());
@@ -982,6 +989,120 @@ int main(int argc, char **argv) {
             Check(apart, "nothing over each other");
         }
         g_typed = {"weapons_color", "0", "255", "250"}; g_commands.at("weapons_color")(); Check(Var("weapons_blue")->value == 250, "weapons_color sets all three"); g_commands.at("weapons_reset")(); Check(Var("weapons_green")->value == 160 && !Var("weapons_style")->value, "weapons_reset goes back to the game's own");
+    }
+
+    // The scoreboard. This is the game's real window, with its own rules for what is in it.
+    {
+        namespace sb = scoreboard;
+        const auto normal_ = [&] { for (const char *n : sb::SettingNames()) g_vars[n].value = Setting::Find(n)->Normal(); };
+        // The test does without the rest of the game's windows, so this one is made on its own.
+        windows = gameWindows;
+        reinterpret_cast<void(__fastcall *)(void *, void *, void *)>((*static_cast<void ***>(windows))[1])(windows, nullptr, dll + v_.list);
+        void **const board = static_cast<void **>(calloc(1, 0x1000));
+        reinterpret_cast<void(__fastcall *)(void *, void *, void *)>(dll + v_.scoreMake)(board, nullptr, nullptr);
+        board[v_.columns / 4] = Var("scoreboard_showhealth", "1"); board[v_.columns / 4 + 2] = Var("scoreboard_showmoney", "1");   // it looks these up when a map starts
+        windows = nullptr;
+        Check(*board == dll + v_.score, "the game makes its scoreboard");
+        {
+            static std::vector<std::string> names; names.clear();
+            static int count; count = 10;
+            for (const char *n : {"You", "Viktor", "L\xC3\xA9on", "xX_a_very_long_player_name_Xx", "Watcher", "Marta", "ivan [ru]", "Kees", "<3 dust2", "Pro100"}) names.push_back(n);
+            engine.pfnGetPlayerInfo = [](int i, hud_player_info_t *p) { memset(p, 0, sizeof *p); if (i <= count) { p->name = names[i - 1].data(); p->ping = static_cast<short>(i == 6 ? 0 : 12 + i * 7); } p->thisplayer = i == 1; };
+            list.pfnGetPlayerInfo = engine.pfnGetPlayerInfo;
+            *reinterpret_cast<decltype(engine.pfnGetPlayerInfo) *>(dll + v_.engine + offsetof(cl_enginefunc_t, pfnGetPlayerInfo)) = engine.pfnGetPlayerInfo;
+            engine.PlayerInfo_ValueForKey = [](int i, const char *k) -> const char * { return i == 6 && !strcmp(k, "*bot") ? "1" : ""; };
+            *reinterpret_cast<decltype(engine.PlayerInfo_ValueForKey) *>(dll + v_.engine + offsetof(cl_enginefunc_t, PlayerInfo_ValueForKey)) = engine.PlayerInfo_ValueForKey;
+            const auto word = [&](const char *t) { std::vector<int> b; for (const char *c = t; *c; c++) b.push_back(*c); b.push_back(0); return b; };
+            const auto team = [&](int who, const char *t) { std::vector<int> b = word(t); b.insert(b.begin(), who); Send("TeamInfo", b); };
+            const auto score = [&](int who, int s, int d, int side) { Send("ScoreInfo", {who, s & 255, s >> 8 & 255, d, 0, 0, 0, side, 0}); };
+            const auto wins = [&](const char *t, int n) { std::vector<int> b = word(t); b.insert(b.end(), {n, 0}); Send("TeamScore", b); };
+            // What the game's windows keep of each player. Without the rest of those windows its messages do not get there.
+            struct Known { int score, deaths, side; bool dead, bomb, vip, kit; int health = -1, money = -1; };
+            const auto know = [&](int who, const Known &k) {
+                BYTE *at = dll + v_.team + who * 116;
+                const auto small = [&](int o, int v) { *reinterpret_cast<short *>(at + o) = static_cast<short>(v); };
+                const auto big = [&](int o, int v) { *reinterpret_cast<int *>(at + o) = v; };
+                small(-0x2A, k.score); small(-0x28, k.deaths); small(0, k.side); at[0x12] = k.dead; big(-0x22, k.bomb); big(-0x1E, k.vip); big(0x46, k.kit); big(0x3E, k.health); big(0x42, k.money);
+            };
+            const auto mine = [&](int side) { *reinterpret_cast<int *>(dll + v_.mine) = side; };
+            const auto with = [&](auto &&does) { windows = gameWindows; for (int i = 1; i < 64; i++) engine.pfnGetPlayerInfo(i, reinterpret_cast<hud_player_info_t *>(dll + v_.players) + i); does(); windows = nullptr; };   // the game updates this list before it updates the board
+            void **const table = *reinterpret_cast<void ***>(board);
+            const auto open = [&](bool yes) { with([&] { reinterpret_cast<void(__fastcall *)(void *, void *, bool)>(table[29])(board, nullptr, yes); }); };
+            const auto paint = [&] { with([&] { reinterpret_cast<void(__fastcall *)(void *, void *, bool, bool)>(table[3])(board, nullptr, true, true); }); };
+            // The game's own drawing starts by asking if the window is open. Oxet asks that once before.
+            g_isOpen = table[30];
+            const auto asked = [&] {
+                DWORD old; VirtualProtect(table + 30, 4, PAGE_READWRITE, &old); g_asks = 0;
+                table[30] = reinterpret_cast<void *>(IsOpen);
+                paint(); table[30] = g_isOpen; VirtualProtect(table + 30, 4, old, &old);
+                return g_asks;
+            };
+            const auto visible = [&] { return reinterpret_cast<bool(__fastcall *)(void *, void *)>(table[30])(board, nullptr); };
+            const auto frozen = [&] { g_now -= .02f; return redraw(); };
+            const auto ask = [&] { sb::Board b; with([&] { b = sb::Ask(); }); return b; };
+            for (int i = 1; i <= 10; i++) {
+                const int side = i == 5 ? 0 : i == 2 || i == 4 || i == 7 || i == 9 ? 1 : 2, points = i == 7 ? -2 : side == 1 ? i * 5 % 17 : i * 3 % 13;
+                team(i, side == 1 ? "TERRORIST" : side == 2 ? "CT" : "SPECTATOR"); score(i, points, i, side);
+                know(i, {points, i, side, i == 4 || i == 8, i == 2, i == 3, i == 10});
+            }
+            wins("CT", 7); wins("TERRORIST", 11); Send("ServerName", word("Dust2 only | 100 tick")); mine(2);
+            normal_(); g_now += 30; redraw(); const Pixels none = frozen();
+            open(true); Check(visible(), "the game opens it");
+            const int theirs_ = asked(); Check(theirs_ > 1, "with scoreboard_style 0 the game draws it"); Check(frozen() == none, "and Oxet draws nothing");
+            set("scoreboard_style", 1); Check(asked() == 1 && visible(), "with 1 the game's window stays open but is not drawn");
+            sb::Board told = ask();
+            const auto who = [&](const char *n) { for (const sb::Player &p : told.players) if (p.name == n) return p; return sb::Player{}; };
+            for (const sb::Player &p : told.players) printf("  %d %-30s %3d %3d  ping '%s' hp '%s' money '%s' mark %d%s\n", p.team, p.name.c_str(), p.score, p.deaths, p.ping.c_str(), p.health.c_str(), p.money.c_str(), p.mark, p.me ? " (you)" : "");
+            Check(told.players.size() == 10 && told.wins[1] == 11 && told.wins[2] == 7, "everyone is there, with the rounds won");
+            Check(who("You").me && who("You").team == 2 && who("Viktor").team == 1 && who("Watcher").team == 0, "in the right team");
+            Check(who("You").score == 3 && who("You").deaths == 1 && who("ivan [ru]").score == -2, "with their score, also below zero");
+            Check(who("Marta").ping == "BOT" && who("You").ping == "19", "bots are called BOT, others have a ping");
+            Check(who("xX_a_very_long_player_name_Xx").mark == sb::Player::kDead, "the dead are marked");
+            Check(who("Viktor").mark == sb::Player::kNone, "a Counter-Terrorist is not told who has the bomb");
+            Check(who("L\xC3\xA9on").mark == sb::Player::kVip && who("Pro100").mark == sb::Player::kKit, "but is told who is the VIP and who has a kit");
+            Check(told.server == "Dust2 only | 100 tick", "and the name of the server");
+            mine(1); told = ask(); Check(who("Viktor").mark == sb::Player::kBomb && who("L\xC3\xA9on").mark == sb::Player::kNone && who("Pro100").mark == sb::Player::kNone, "a Terrorist is told the opposite");
+            mine(2);
+            const Pixels modern = frozen(); save("sb_modern", modern); Check(modern != none, "and Oxet's is");
+            Check(frozen() == none, "when the game stops showing it, it is gone");
+            open(false); paint(); Check(!visible() && frozen() == none, "and when the game closes it");
+            open(true);
+            // Money and health, which only some servers tell.
+            know(1, {3, 1, 2, false, false, false, false, 87, 16000}); know(3, {9, 3, 2, false, false, false, true, 100, 800}); know(8, {11, 8, 2, true, false, false, false, 0, 2750});
+            told = ask(); Check(who("You").money == "$16000" && who("You").health == "87" && who("Kees").health.empty(), "money and health, but no health for the dead");
+            paint(); save("sb_money", frozen());
+            Var("scoreboard_showmoney")->value = 0; Var("scoreboard_showhealth")->value = 0;
+            told = ask(); Check(who("You").money.empty() && who("You").health.empty(), "the game's own scoreboard_showmoney and scoreboard_showhealth still count");
+            Var("scoreboard_showmoney")->value = 1; Var("scoreboard_showhealth")->value = 1;
+            // A full server.
+            count = 32; names.resize(10); for (int i = 11; i <= 32; i++) names.push_back(i % 4 ? "Player " + std::to_string(i) : "[clan] WWWWWWWWWWWWWWWWWWWWWWWW" + std::to_string(i));
+            for (int i = 11; i <= 32; i++) { team(i, i % 2 ? "TERRORIST" : "CT"); know(i, {i % 9, i % 7, i % 2 ? 1 : 2, i % 5 == 0, false, false, false, 100, i * 100}); }
+            told = ask(); Check(told.players.size() == 32, "32 players");
+            paint(); const Pixels full = redraw(); save("sb_full", full);
+            double took[2];
+            for (const int shown : {0, 1}) {
+                const auto began = std::chrono::steady_clock::now();
+                for (int i = 0; i < 100; i++) { if (shown) paint(); redraw(); }
+                const std::chrono::duration<double, std::milli> passed = std::chrono::steady_clock::now() - began;
+                took[shown] = passed.count() / 100;
+            }
+            printf("  a full scoreboard: %.2f ms per frame\n", took[1] - took[0]);
+            const auto inside = [&](const sb::Board &b, float scale) {
+                std::vector<sb::Piece> all = sb::Arrange({false, scale, .86f}, b, float(W), float(H));
+                bool ok = !all.empty();
+                for (const sb::Piece &q : all) ok = ok && q.x >= 0 && q.y >= -2 && q.x + q.w <= W + .5f && q.y + q.h <= H + 2;
+                // No text over another one.
+                for (size_t i = 0; i < all.size(); i++) for (size_t j = i + 1; j < all.size(); j++) { const sb::Piece &p1 = all[i], &p2 = all[j]; if (!p1.box && !p2.box && p1.y == p2.y && p1.x < p2.x + p2.w - 1 && p2.x < p1.x + p1.w - 1) { if (ok) printf("  '%s' over '%s'\n", p1.text.c_str(), p2.text.c_str()); ok = false; } }
+                return ok;
+            };
+            for (const float scale : {.5f, 1.f, 2.f}) Check(inside(told, scale), "32 players fit at size " + std::to_string(scale).substr(0, 3));
+            sb::Board lopsided = told; for (sb::Player &q : lopsided.players) q.team = 1; for (const float scale : {.5f, 1.f, 2.f}) Check(inside(lopsided, scale), "and all 32 in one team at size " + std::to_string(scale).substr(0, 3));
+            Check(inside({}, 1), "an empty server");
+            set("scoreboard_scale", .7f); paint(); save("sb_small", frozen()); set("scoreboard_scale", 1);
+            count = 0; Check(ask().players.empty(), "someone who left is gone");
+            open(false);
+        }
+        normal_();
     }
 
     printf("%d checks, %d failed, %.3f ms per frame with the game's own part\n", g_checks, g_failed, cost);

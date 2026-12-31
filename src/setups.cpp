@@ -264,7 +264,7 @@ void ShowHelp() {
         "  crosshair_load <code>   uses the crosshair from a code\n"
         "To share a setup, send its file. To use one, put the file in this folder:");
     Say("  " + Narrow(Folder().wstring()));
-    Say("Each part of Oxet lists its own commands with: viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, chat_help, damage_help, messages_help, weapons_help, buymenu_help, stats_help, radar_help, effects_help, firstperson_help, rt_help");
+    Say("Each part of Oxet lists its own commands with: viewmodel_help, crosshair_help, scope_help, hud_help, killfeed_help, chat_help, damage_help, messages_help, weapons_help, scoreboard_help, buymenu_help, stats_help, radar_help, effects_help, firstperson_help, rt_help");
 }
 }
 

@@ -14,12 +14,13 @@
 #include "radar.h"
 #include "raytracing.h"
 #include "scope.h"
+#include "scoreboard.h"
 #include "setups.h"
 #include "stats.h"
 #include "viewmodel.h"
 #include "weapon_list.h"
 
-#define OXET_VERSION "0.20.0"
+#define OXET_VERSION "0.21.0"
 
 extern "C" const char *OxetVersion() { return OXET_VERSION; }
 
@@ -43,6 +44,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     damage::SetEngine(engine);
     messages::SetEngine(engine);
     weapon_list::SetEngine(engine);
+    scoreboard::SetEngine(engine);
     buymenu::SetEngine(engine);
     stats::SetEngine(engine);
     effects::SetEngine(engine);
@@ -56,6 +58,7 @@ extern "C" int Oxet_Initialize(cl_enginefunc_t *engine, int version) {
     damage::WrapEngine(list);
     messages::WrapEngine(list);
     weapon_list::WrapEngine(list);
+    scoreboard::WrapEngine(list);
     effects::WrapEngine(list);
     scope::WrapEngine(list);
     buymenu::WrapEngine(list);
@@ -81,6 +84,8 @@ extern "C" void Oxet_HUD_Init() {
     damage::Register();
     messages::Register();
     weapon_list::Register();
+    scoreboard::Register();
+    scoreboard::Hook();
     buymenu::Register();
     stats::Register();
     effects::Register();
@@ -116,6 +121,7 @@ extern "C" int Oxet_HUD_Redraw(float time, int intermission) {
     weapon_list::AfterRedraw(intermission != 0);
     stats::AfterRedraw();
     buymenu::AfterRedraw(intermission);
+    scoreboard::AfterRedraw();
     return answer;
 }
 
@@ -159,6 +165,7 @@ extern "C" void Oxet_CL_CreateMove(float frametime, usercmd_s *command, int acti
 extern "C" void Oxet_HUD_Shutdown() {
     options_tab::Stop();
     effects::UnhookSmoke();
+    scoreboard::Unhook();
     original::LoadOriginal();
     if (original::HudShutdown) original::HudShutdown();
 }

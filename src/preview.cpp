@@ -14,6 +14,7 @@
 #include "studio.h"
 #include "silhouettes.h"
 #include "weapon_list.h"
+#include "scoreboard.h"
 #include "weapon_model.h"
 
 #include <algorithm>
@@ -613,6 +614,39 @@ void DrawWeapons(Canvas &to, const Shrunk &screen, float below, float close, flo
     put({part, up.x0, up.y0 - below, fit});
 }
 
+// Top: the scoreboard in its place. Below: the start of one team, up close. The game's own is only drawn roughly.
+void DrawScoreboard(Canvas &to, const Shrunk &screen, float below, float close, float W, float H, const preview::Value &value) {
+    const scoreboard::Look look = scoreboard::ReadLook(value);
+    if (look.own) {
+        const float u = H / 480, x = W / 2 - 200 * u, y = 48 * u;
+        const hud::Colour amber{255, 176, 0, .8f};
+        screen.Box(x, y, 400 * u, 260 * u, {0, 0, 0, .6f});
+        for (const float top : {30.f, 130.f}) {
+            screen.Box(x + 12 * u, y + (top + 12) * u, 376 * u, 3 * u, amber);
+            for (int i = 0; i < 5; i++) { screen.Box(x + 12 * u, y + (top + 22 + i * 14) * u, (70 + i * 17 % 40) * u, 6 * u, {amber.r, amber.g, amber.b, .5f}); screen.Box(x + 300 * u, y + (top + 22 + i * 14) * u, 80 * u, 6 * u, {amber.r, amber.g, amber.b, .5f}); }
+        }
+        const letters::Words words = letters::Write("The game's own", 14);
+        const Shrunk plain{to, 0, 0, 1};
+        plain.Text(words, roundf((to.width - words.width) / 2.f), roundf(below + (close - words.height) / 2), 1, {255, 255, 255, 1});
+        return;
+    }
+    using P = scoreboard::Player;
+    scoreboard::Board board{"Your server", {0, 9, 6}, {
+        {"Viktor", 1, false, 14, 8, 41, "41"}, {"Ivan", 1, false, 11, 9, 55, "55", "", "", P::kDead}, {"Marek", 1, false, 7, 10, 38, "38"}, {"Pro100", 1, false, 4, 12, 72, "72"},
+        {"You", 2, true, 16, 7, 24, "24"}, {"Leon", 2, false, 12, 9, 33, "33", "", "", P::kKit}, {"Kees", 2, false, 9, 11, 19, "19", "", "", P::kDead}, {"Marta", 2, false, 5, 10, 0, "BOT"}}};
+    const std::vector<scoreboard::Piece> pieces = scoreboard::Arrange(look, board, W, H);
+    const auto put = [&](const Shrunk &on) {
+        for (const scoreboard::Piece &p : pieces) if (p.box) on.Box(p.x, p.y, p.w, p.h, p.colour); else on.Text(letters::Write(p.text, p.tall), p.x, p.y, std::max(1.f, roundf(p.tall / 18.f)), p.colour);
+    };
+    put(screen);
+    // Your own team is the one on the right.
+    const auto title = std::find_if(pieces.begin(), pieces.end(), [](const scoreboard::Piece &p) { return p.text == "Counter-Terrorists"; });
+    if (title == pieces.end()) return;
+    const float fit = std::min(1.f, 648 / H);
+    Canvas part{to.pixels + static_cast<size_t>(below) * to.stride * 4, to.width, static_cast<int>(close), to.stride};
+    put({part, roundf(8 - title->x * fit), roundf(6 - title->y * fit), fit});
+}
+
 // Top: your whole screen with every part in its place. Below: the part you are changing, at its real size if it fits.
 void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value &value) {
     if (!g_numbers.tried) { g_numbers.tried = true; ReadSprite("sprites/640hud7.spr", g_numbers.width, g_numbers.height, g_numbers.rgb); }
@@ -630,10 +664,10 @@ void DrawHud(Canvas &to, int screenWidth, int screenHeight, const preview::Value
         else to.Clear(x, y);
     }
     const int page = static_cast<int>(value("OxetHudPart")), chosen = std::clamp(page - 1, 0, hud::kParts - 1);
-    const auto others = [&] {   // the last three in the list are not parts of the HUD itself
+    const auto others = [&] {   // the last four in the list are not parts of the HUD itself
         if (page <= hud::kParts) return false;
         const Shrunk screen{to, static_cast<float>(left), 0, small};
-        (page == hud::kParts + 1 ? DrawHits : page == hud::kParts + 2 ? DrawMessage : DrawWeapons)(to, screen, static_cast<float>(below), kClose, W, H, value);
+        (page == hud::kParts + 1 ? DrawHits : page == hud::kParts + 2 ? DrawMessage : page == hud::kParts + 3 ? DrawWeapons : DrawScoreboard)(to, screen, static_cast<float>(below), kClose, W, H, value);
         return true;
     };
     const hud::Look look = hud::ReadLook(value);
@@ -921,7 +955,7 @@ const std::vector<const char *> &SettingsOf(preview::Kind kind) {
         [] { std::vector<const char *> n = {"crosshair_style", "crosshair_size", "crosshair_gap", "crosshair_thickness", "crosshair_outline", "crosshair_dot", "crosshair_t", "crosshair_red", "crosshair_green", "crosshair_blue", "crosshair_alpha", "OxetCrosshairPart"}; n.insert(n.end(), scope::SettingNames().begin(), scope::SettingNames().end()); return n; }(),
         {"viewmodel_offset_x", "viewmodel_offset_y", "viewmodel_offset_z", "viewmodel_fov", "viewmodel_bob", "viewmodel_sway"},
         {"radar_style", "radar_scale", "radar_range", "radar_alpha", "radar_x", "radar_y", "radar_rotate", "radar_round"},
-        [] { std::vector<const char *> n = hud::SettingNames(); for (const auto *more : {&damage::SettingNames(), &messages::SettingNames(), &weapon_list::SettingNames()}) n.insert(n.end(), more->begin(), more->end()); n.insert(n.end(), {"OxetHudPart", "radar_style", "radar_scale", "radar_x", "radar_y"}); return n; }(),
+        [] { std::vector<const char *> n = hud::SettingNames(); for (const auto *more : {&damage::SettingNames(), &messages::SettingNames(), &weapon_list::SettingNames(), &scoreboard::SettingNames()}) n.insert(n.end(), more->begin(), more->end()); n.insert(n.end(), {"OxetHudPart", "radar_style", "radar_scale", "radar_x", "radar_y"}); return n; }(),
         {"smoke_red", "smoke_green", "smoke_blue", "flash_red", "flash_green", "flash_blue"},
         killfeed::SettingNames(),
         stats::SettingNames(),

@@ -16,6 +16,7 @@ Open the console and type a name and a number, for example `crosshair_size 6`. T
 | Damage direction | `damage_help` | `damage_reset` | you change something |
 | Round messages | `messages_help` | `messages_reset` | you change something |
 | Weapon list | `weapons_help` | `weapons_reset` | you change something |
+| Scoreboard | `scoreboard_help` | `scoreboard_reset` | `scoreboard_style 1` |
 | Killfeed | `killfeed_help` | `killfeed_reset` | you change something |
 | Chat | `chat_help` | `chat_reset` | you change something |
 | Buy menu | `buymenu_help` | `buymenu_reset` | `buymenu_style 1`, `2` or `3` |
@@ -262,6 +263,20 @@ Styles 1 and 2 have their own place and color, at the bottom right and in white.
 
 With `hud_fastswitch 1` the game mostly switches without showing a list. Styles 1 and 2 show for a moment after every switch, so you see them then too. Weapons without ammo stay red in every style.
 
+### Scoreboard
+
+What you see while you hold Tab. The modern one has both teams next to each other, in the same order as the game's: the best score on top.
+
+| Command | What it does | Values | Normal |
+|---|---|---|---|
+| `scoreboard_style` | `0` the game's own, `1` a modern one | 0 or 1 | 0 |
+| `scoreboard_scale` | Size of the modern one | 0.5 to 2 | 1 |
+| `scoreboard_alpha` | Its background. 0 is none, 255 is solid | 0 to 255 | 220 |
+| `scoreboard_help` | Lists these with their current values | | |
+| `scoreboard_reset` | Puts everything back to normal | | |
+
+Oxet asks the game what belongs in each row, so the modern one never shows more than the game's own. Health and money only appear if the server tells them, and the game's own `scoreboard_showhealth` and `scoreboard_showmoney` still count. Steam pictures are not shown in it. With many players the rows get smaller, so everyone fits. It needs the game's OpenGL mode.
+
 ### Chat
 
 | Command | What it does | Values | Normal |
@@ -365,13 +380,6 @@ It needs OpenGL 4.3. Players never appear in reflections or cast traced shadows,
 |---|---|
 | `viewmodel_hand` | Left or right hand |
 | `viewmodel_skins` | Your own weapon and hand models, with an easy off switch because some servers check model files |
-
-### Scoreboard
-
-| Command | What it will do |
-|---|---|
-| `scoreboard_style` | The original or a modern look |
-| `scoreboard_scale`, `scoreboard_alpha` | Resize and fade it |
 
 ### Sounds and round summary
 

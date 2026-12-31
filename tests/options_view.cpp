@@ -397,6 +397,9 @@ int main(int argc, char **argv) {
     pick("OxetHudPart", 8); const auto weapons = example("example_weapons"); Check(weapons != message && seen("weapons_x") && seen("weapons_red") && !seen("messages_x") && !seen("weapons_time") && !seen("weapons_always"), "the weapon list has its own sliders");
     slide("weapons_x", 60); slide("weapons_scale", 1.4f); slide("weapons_red", 80); Check(example("example_weapons_moved") != weapons, "and the example follows them"); slide("weapons_x", 8); slide("weapons_scale", 1); slide("weapons_red", 255); Check(example("example_weapons_back") == weapons, "and goes back");
     pick("weapons_style", 1); const auto likeCsgo = example("example_weapons_csgo"); Check(likeCsgo != weapons && seen("weapons_time") && seen("weapons_always") && seen("weapons_background"), "like CS:GO, with more to change"); pick("weapons_style", 2); Check(example("example_weapons_cs2") != likeCsgo, "and like CS2"); pick("weapons_style", 0);
+    pick("OxetHudPart", 9); const auto board = example("example_board"); Check(board != weapons && seen("scoreboard_style") && !seen("scoreboard_scale") && !seen("weapons_x"), "the scoreboard starts as the game's own, with nothing to change");
+    pick("scoreboard_style", 1); const auto modern = example("example_board_modern"); Check(modern != board && seen("scoreboard_scale") && seen("scoreboard_alpha"), "the modern one can be changed");
+    slide("scoreboard_scale", 1.5f); slide("scoreboard_alpha", 90); Check(example("example_board_moved") != modern, "and the example follows"); slide("scoreboard_scale", 1); slide("scoreboard_alpha", 220); Check(example("example_board_back") == modern, "and goes back"); pick("scoreboard_style", 0);
     pick("OxetHudPart", 0); pick("hud_style", 1); Check(example("example_hud_back") == oxetBefore, "the HUD is as before");
     // The killfeed: one list chooses what the colour sliders are for.
     Call(g_v->setTab, sections, 5);
@@ -462,7 +465,9 @@ int main(int argc, char **argv) {
         BYTE *table = *reinterpret_cast<BYTE **>(p);
         if (table == g_menu + g_v->sliderTable) {
             int low, high; Call(g_v->sliderEnds, p, &low, &high);
-            Virtual(134, p, low + (high - low) / 3 + 3, true); want[v.first] = -1;
+            int to = low + (high - low) / 3 + 3;
+            if (fabsf(to / 100.f - v.second.value) < .06f) to = low + (high - low) * 3 / 4;   // that is where it was already
+            Virtual(134, p, to, true); want[v.first] = -1;
         } else if (table == g_menu + g_v->checkTable) { Virtual(173, p, v.second.value == 0); want[v.first] = v.second.value == 0; }
         else { Virtual(207, p, *reinterpret_cast<int *>(*reinterpret_cast<BYTE **>(static_cast<BYTE *>(p) + g_v->listItems) + 0x204 + 0x200)); want[v.first] = v.first == "rt_quality" ? 2.f : 1.f; }
     }

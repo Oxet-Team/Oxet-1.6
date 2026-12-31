@@ -21,6 +21,7 @@ The first plan was too much at once. We build one small group of console command
 | Extra | Damage direction: size, distance, color, or arcs | Built. Not yet tried in play |
 | Extra | Round messages: place, size, time, color | Built. Not yet tried in play |
 | Extra | Weapon list: place, size, color, or one like CS:GO or CS2 | Built. Not yet tried in play |
+| Extra | Scoreboard: the game's own or a modern one | Built. Not yet tried in play |
 | Extra | Buy menu: the game's own, a list for the number keys, a wheel or columns | Built. Not yet tried in play |
 | Extra | FPS and ping instead of net_graph, with loss and choke if you want them | Built. Not yet tried in play |
 | Extra | Saving, loading and sharing setups, and crosshair codes | Built. Not yet tried in play |
